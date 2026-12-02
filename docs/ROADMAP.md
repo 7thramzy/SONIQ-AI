@@ -43,7 +43,8 @@
 ## Phase 5 — Audio processing
 - [x] Reusable non-destructive DSP starter chain (high-pass, compressor, gain and optional peak normalization) with synthetic tests.
 - [x] Expose bounded processing settings through asynchronous API and MCP jobs; render a new versioned WAV asset without overwriting the source.
-- [ ] Add API/worker integration tests and run an end-to-end audio render fixture in CI.
+- [x] Add API/worker integration tests and run a synthetic end-to-end audio render fixture in CI.
+- [ ] Validate render quality on consented real Arabic vocal recordings.
 - [ ] Vocal cleanup and non-destructive effects chain evaluated on real Arabic vocals.
 - [ ] Mix rendering and version comparison.
 - [ ] Mastering and export quality checks.
@@ -53,7 +54,8 @@
 - [ ] Analyze / Assist / Auto Engineer modes with explicit approval semantics.
 - [x] Authenticated original-audio preview and interval timeline for voiced phrases and stable-pitch candidates.
 - [x] Compact waveform-envelope visualization on the audio preview timeline.
-- [ ] Stem mixer, mix-plan editor and A/B preview.
+- [x] Original-versus-processed A/B playback in the web studio.
+- [ ] Stem mixer and mix-plan editor.
 - [ ] Version history and export UI.
 
 ## Release gates
