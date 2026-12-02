@@ -6,6 +6,7 @@ from audio_core.pitch_metrics import (
     estimate_pitch_ornaments,
     estimate_quarter_tone_frame_ratio,
     segment_voiced_phrases,
+    detect_pitch_event_candidates,
 )
 
 
@@ -146,3 +147,33 @@ def test_segment_voiced_phrases_handles_empty_and_invalid_inputs():
         segment_voiced_phrases([0.0, 0.02], [220.0, 230.0], merge_gap_seconds=-1)
     with pytest.raises(ValueError):
         segment_voiced_phrases([0.0, 0.02], [220.0, 230.0], max_phrases=0)
+
+
+def test_pitch_event_candidates_find_stable_regions_around_a_glide():
+    times = np.arange(0.0, 1.2, 0.02)
+    f0 = np.full(times.size, 220.0)
+    f0[25:40] = np.geomspace(220.0, 330.0, 15)
+    f0[40:] = 330.0
+    events = detect_pitch_event_candidates(times, f0, min_event_seconds=0.20)
+    assert len(events) == 2
+    assert events[0]["median_f0_hz"] == pytest.approx(220.0, abs=3.0)
+    assert events[1]["median_f0_hz"] == pytest.approx(330.0, abs=3.0)
+    assert events[0]["end_seconds"] < events[1]["start_seconds"]
+
+
+def test_pitch_event_candidates_do_not_turn_a_continuous_glide_into_notes():
+    times = np.arange(0.0, 1.0, 0.02)
+    f0 = np.geomspace(220.0, 440.0, times.size)
+    assert detect_pitch_event_candidates(times, f0, min_event_seconds=0.12) == []
+
+
+def test_pitch_event_candidates_split_at_unvoiced_gaps_and_validate_inputs():
+    times = np.arange(0.0, 1.0, 0.02)
+    f0 = np.full(times.size, 220.0)
+    f0[20:30] = np.nan
+    events = detect_pitch_event_candidates(times, f0, min_event_seconds=0.12)
+    assert len(events) == 2
+    with pytest.raises(ValueError):
+        detect_pitch_event_candidates([0.0, 0.02, 0.01], [220.0, 220.0, 220.0])
+    with pytest.raises(ValueError):
+        detect_pitch_event_candidates([0.0, 0.02], [220.0])
