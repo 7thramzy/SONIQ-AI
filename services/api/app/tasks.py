@@ -15,6 +15,7 @@ from audio_core import (
     AudioProcessingSettings,
     LibrosaAudioAnalyzer,
     process_audio_array,
+    mix_audio_arrays,
 )
 from audio_core.separation import AudioSeparatorAdapter
 
@@ -165,6 +166,119 @@ def process_asset(job_id: str):
                 output_path.parent.rmdir()
             except OSError:
                 pass
+        if job:
+            job = db.get(Job, job_id)
+            if job:
+                job.status = 'failed'
+                job.error = str(exc)[:1000]
+                db.commit()
+        raise
+    finally:
+        db.close()
+
+
+
+@celery.task(name='soniq.mixdown_assets')
+def mixdown_assets(job_id: str):
+    """Mix registered project stems into a new, provenance-linked WAV asset."""
+    db: Session = SessionLocal()
+    output_path: Path | None = None
+    job = None
+    try:
+        job = db.get(Job, job_id)
+        if not job:
+            return {'error': 'job_not_found'}
+        if job.kind != 'audio_mixdown':
+            raise ValueError('Job is not an audio mixdown job')
+        if job.status == 'completed' and job.result_json:
+            return json.loads(job.result_json)
+
+        source = db.get(Asset, job.asset_id)
+        if not source or source.project_id != job.project_id:
+            raise ValueError('Mix source asset not found in project')
+        request = json.loads(job.result_json or '{}')
+        stem_specs = request.get('stems') or []
+        if len(stem_specs) < 2 or len(stem_specs) > 16:
+            raise ValueError('A mix must contain between 2 and 16 stems')
+        if len({item.get('asset_id') for item in stem_specs}) != len(stem_specs):
+            raise ValueError('Duplicate stem asset IDs are not allowed')
+
+        job.status = 'processing'
+        db.commit()
+        arrays = []
+        gains = []
+        sample_rate = None
+        used_stem_ids = []
+        for spec in stem_specs:
+            if spec.get('muted'):
+                continue
+            stem = db.query(Asset).filter_by(
+                id=spec.get('asset_id'), project_id=job.project_id
+            ).first()
+            if not stem or stem.id == source.id:
+                raise ValueError('A selected stem is not available in this project')
+            audio, rate = sf.read(_asset_path(stem), dtype='float64', always_2d=True)
+            if sample_rate is None:
+                sample_rate = int(rate)
+            elif int(rate) != sample_rate:
+                raise ValueError('All stems must use the same sample rate before mixing')
+            arrays.append(audio.T)
+            gains.append(float(spec.get('gain_db', 0.0)))
+            used_stem_ids.append(stem.id)
+
+        if len(arrays) < 1:
+            raise ValueError('At least one audible stem is required')
+        mixed = mix_audio_arrays(
+            arrays, gains, request.get('peak_target_dbfs', -1.0)
+        )
+        if not np.all(np.isfinite(mixed)):
+            raise ValueError('Mixdown contains non-finite samples')
+
+        project_root = (Path(settings.storage_dir) / job.project_id).resolve()
+        output_dir = (project_root / 'mixdowns' / job.id).resolve()
+        if project_root not in output_dir.parents:
+            raise ValueError('Mixdown output escaped project storage')
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / 'mixdown.wav'
+        sf.write(output_path, mixed.T, sample_rate, format='WAV', subtype='PCM_24')
+
+        relative = output_path.relative_to(project_root).as_posix()
+        rendered = db.query(Asset).filter_by(
+            project_id=job.project_id, stored_name=relative
+        ).first()
+        if rendered is None:
+            rendered = Asset(
+                project_id=job.project_id,
+                filename=f'{Path(source.filename).stem[:170]}_mixdown.wav',
+                stored_name=relative,
+                content_type='audio/wav',
+                size_bytes=output_path.stat().st_size,
+            )
+            db.add(rendered)
+            db.flush()
+        else:
+            rendered.size_bytes = output_path.stat().st_size
+
+        payload = {
+            'source_asset_id': source.id,
+            'stem_asset_ids': used_stem_ids,
+            'output_asset_id': rendered.id,
+            'output_filename': rendered.filename,
+            'stored_name': relative,
+            'sample_rate': sample_rate,
+            'channels': int(mixed.shape[0]),
+            'duration_seconds': round(mixed.shape[1] / sample_rate, 6),
+            'format': 'WAV PCM_24',
+            'peak_target_dbfs': request.get('peak_target_dbfs', -1.0),
+            'settings': request,
+            'non_destructive': True,
+        }
+        job.result_json = json.dumps(payload, ensure_ascii=False)
+        job.status = 'completed'
+        db.commit()
+        return payload
+    except Exception as exc:
+        db.rollback()
         if job:
             job = db.get(Job, job_id)
             if job:
