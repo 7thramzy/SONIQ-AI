@@ -51,3 +51,80 @@ def compact_f0_contour(
     times = (indices * hop_length / sample_rate).astype(float).tolist()
     contour = [float(values[i]) if valid[i] else None for i in indices]
     return times, contour, float(np.mean(valid))
+
+
+def estimate_pitch_ornaments(
+    times_seconds: np.ndarray | list[float],
+    f0_hz: np.ndarray | list[float | None],
+    *,
+    glide_threshold_cents_per_second: float = 180.0,
+) -> tuple[float | None, float | None, float | None]:
+    """Return (glide_frame_ratio, vibrato_rate_hz, vibrato_extent_cents).
+
+    Glide is a high-rate frame-to-frame pitch movement descriptor. Vibrato is
+    estimated from the strongest contiguous voiced segment using detrended
+    cents and a 3–9 Hz spectral peak. These are exploratory signal descriptors,
+    not musical ornament labels or a maqam/performance-quality judgment.
+    """
+    if not np.isfinite(glide_threshold_cents_per_second) or glide_threshold_cents_per_second <= 0:
+        raise ValueError("glide threshold must be finite and positive")
+    times = np.asarray(times_seconds, dtype=float).reshape(-1)
+    values = np.asarray(f0_hz, dtype=float).reshape(-1)
+    if times.size != values.size:
+        raise ValueError("times_seconds and f0_hz must have equal lengths")
+    if times.size < 2:
+        return None, None, None
+    valid = np.isfinite(times) & (times >= 0) & np.isfinite(values) & (values > 0)
+    pair_valid = valid[:-1] & valid[1:] & (np.diff(times) > 0)
+    glide_ratio = None
+    if np.any(pair_valid):
+        cents_per_second = (
+            1200.0 * np.log2(values[1:][pair_valid] / values[:-1][pair_valid])
+            / np.diff(times)[pair_valid]
+        )
+        glide_ratio = float(np.mean(np.abs(cents_per_second) >= glide_threshold_cents_per_second))
+
+    # Find the longest contiguous voiced run; never bridge unvoiced gaps.
+    runs: list[tuple[int, int]] = []
+    start = None
+    for index, is_valid in enumerate(valid):
+        if is_valid and start is None:
+            start = index
+        elif not is_valid and start is not None:
+            runs.append((start, index))
+            start = None
+    if start is not None:
+        runs.append((start, len(valid)))
+    if not runs:
+        return glide_ratio, None, None
+    first, last = max(runs, key=lambda bounds: bounds[1] - bounds[0])
+    segment_times = times[first:last]
+    segment_f0 = values[first:last]
+    if segment_f0.size < 24:
+        return glide_ratio, None, None
+    steps = np.diff(segment_times)
+    dt = float(np.median(steps))
+    if dt <= 0 or not np.allclose(steps, dt, rtol=0.03, atol=1e-6):
+        return glide_ratio, None, None
+    sample_rate = 1.0 / dt
+    cents = 1200.0 * np.log2(segment_f0 / np.median(segment_f0))
+    centered_time = segment_times - np.mean(segment_times)
+    trend = np.polyval(np.polyfit(centered_time, cents, 1), centered_time)
+    residual = cents - trend
+    windowed = residual * np.hanning(residual.size)
+    spectrum = np.abs(np.fft.rfft(windowed)) ** 2
+    frequencies = np.fft.rfftfreq(windowed.size, d=dt)
+    band = (frequencies >= 3.0) & (frequencies <= min(9.0, sample_rate / 2))
+    if not np.any(band):
+        return glide_ratio, None, None
+    band_power = spectrum[band]
+    total_power = float(np.sum(band_power))
+    if total_power <= 1e-12:
+        return glide_ratio, None, None
+    peak_index = int(np.argmax(band_power))
+    peak_share = float(band_power[peak_index] / total_power)
+    if peak_share < 0.20:
+        return glide_ratio, None, None
+    vibrato_rate = float(frequencies[band][peak_index])
+    vibrato_extent = float(2.0 * np.sqrt(2.0) * np.std(residual))
+    return glide_ratio, vibrato_rate, vibrato_extent
