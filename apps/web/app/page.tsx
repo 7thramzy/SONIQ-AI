@@ -15,6 +15,8 @@ type AnalysisFeatures = {
   vibrato_extent_cents?: number | null;
   vocal_phrases?: { index: number; start_seconds: number; end_seconds: number; duration_seconds: number; median_f0_hz: number; min_f0_hz: number; max_f0_hz: number; voiced_frames: number }[];
   pitch_event_candidates?: { index: number; start_seconds: number; end_seconds: number; duration_seconds: number; median_f0_hz: number; pitch_spread_cents: number; median_slope_cents_per_second: number; frames: number }[];
+  waveform_times_seconds?: number[];
+  waveform_rms?: number[];
   f0_min_hz?: number | null;
   f0_max_hz?: number | null;
   f0_median_hz?: number | null;
@@ -63,6 +65,21 @@ function pitchPath(features: AnalysisFeatures): string {
   return path;
 }
 
+function waveformPath(features: AnalysisFeatures): string {
+  const times = features.waveform_times_seconds ?? [];
+  const values = features.waveform_rms ?? [];
+  if (times.length < 2 || values.length !== times.length) return '';
+  const peak = Math.max(...values, 1e-9);
+  const start = times[0] ?? 0;
+  const span = Math.max((times[times.length - 1] ?? start) - start, 0.001);
+  return times.map((time, index) => {
+    const x = 12 + ((time - start) / span) * 876;
+    const amplitude = Math.max(0, Math.min(1, (values[index] ?? 0) / peak));
+    const halfHeight = amplitude * 34;
+    return `M ${x.toFixed(2)} 45 L ${x.toFixed(2)} ${(45 - halfHeight).toFixed(2)} M ${x.toFixed(2)} 45 L ${x.toFixed(2)} ${(45 + halfHeight).toFixed(2)}`;
+  }).join(' ');
+}
+
 export default function Home() {
   const [name, setName] = useState('مشروعي الصوتي');
   const [apiKey, setApiKey] = useState('');
@@ -75,6 +92,7 @@ export default function Home() {
   const [error, setError] = useState('');
   const analysis = readAnalysis(job);
   const contour = analysis ? pitchPath(analysis) : '';
+  const waveform = analysis ? waveformPath(analysis) : '';
 
   async function call(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
@@ -137,6 +155,13 @@ export default function Home() {
       <h2>معاينة الصوت والمسار الزمني</h2>
       <p className="muted">استمع إلى الملف الأصلي وراجع مواضع المقاطع والمناطق النغمية بعد اكتمال التحليل. لا يتم تعديل الملف الأصلي.</p>
       <audio controls preload="metadata" src={audioUrl} />
+      {analysis && <div className="waveform-preview">
+        <h3>الموجة الصوتية</h3>
+        {waveform ? <svg className="waveform-chart" viewBox="0 0 900 90" role="img" aria-label="غلاف شدة الصوت عبر الزمن">
+          <path d="M12 45 H888" className="chart-grid" />
+          <path d={waveform} className="waveform-line" />
+        </svg> : <p className="muted">لا تتوفر بيانات الموجة.</p>}
+      </div>}
       {analysis && <div className="timeline-lanes">
         <div className="timeline-lane"><strong>المقاطع الصوتية</strong><div className="timeline-track">
           {analysis.vocal_phrases?.map(item => <span key={item.index} className="timeline-marker phrase-marker" title={'المقطع ' + item.index} style={{left: ((item.start_seconds / (analysis.duration_seconds || 1)) * 100) + '%', width: (Math.max(0.5, item.duration_seconds / (analysis.duration_seconds || 1) * 100)) + '%'}} />)}
