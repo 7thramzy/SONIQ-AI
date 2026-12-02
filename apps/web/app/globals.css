@@ -10,3 +10,8 @@
 .pitch-marker{background:#c4b5fd;opacity:.9}
 .timeline-axis{display:flex;justify-content:space-between;padding-inline-start:144px;color:#9aa7c4;font-size:12px}
 @media(max-width:600px){.timeline-lane{grid-template-columns:1fr;gap:6px}.timeline-axis{padding-inline-start:0}}
+
+.waveform-preview{margin-top:18px;padding-top:14px;border-top:1px solid #293650}
+.waveform-preview h3{margin:0 0 8px}
+.waveform-chart{display:block;width:100%;height:auto;background:#080d18;border-radius:9px}
+.waveform-line{fill:none;stroke:#60a5fa;stroke-width:1.4;stroke-linecap:round;opacity:.9}
