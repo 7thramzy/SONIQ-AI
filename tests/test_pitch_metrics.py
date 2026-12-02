@@ -5,6 +5,7 @@ from audio_core.pitch_metrics import (
     compact_f0_contour,
     estimate_pitch_ornaments,
     estimate_quarter_tone_frame_ratio,
+    segment_voiced_phrases,
 )
 
 
@@ -98,3 +99,41 @@ def test_pitch_ornaments_validate_input_shapes_and_thresholds():
         estimate_pitch_ornaments([0, 1], [440])
     with pytest.raises(ValueError):
         estimate_pitch_ornaments([0, 1], [440, 450], glide_threshold_cents_per_second=0)
+
+
+
+def test_segment_voiced_phrases_merges_short_gaps_and_splits_long_gaps():
+    times = np.arange(0, 3, 0.02)
+    f0 = np.full(times.size, np.nan)
+    f0[5:35] = 220.0
+    f0[38:65] = 330.0  # 60 ms gap: merge
+    f0[80:120] = 440.0  # 300 ms gap: split
+    phrases = segment_voiced_phrases(times, f0, merge_gap_seconds=0.18)
+    assert len(phrases) == 2
+    assert phrases[0]["start_seconds"] == pytest.approx(0.10)
+    assert phrases[0]["end_seconds"] == pytest.approx(1.30)
+    assert phrases[0]["median_f0_hz"] == pytest.approx(220.0)
+    assert phrases[1]["start_seconds"] == pytest.approx(1.60)
+    assert phrases[1]["median_f0_hz"] == pytest.approx(440.0)
+
+
+def test_segment_voiced_phrases_filters_short_runs_and_caps_results():
+    times = np.arange(0, 2, 0.02)
+    f0 = np.full(times.size, np.nan)
+    f0[0:5] = 220.0  # 100 ms: filtered
+    f0[10:40] = 330.0
+    f0[50:80] = 440.0
+    phrases = segment_voiced_phrases(times, f0, max_phrases=1)
+    assert len(phrases) == 1
+    assert phrases[0]["index"] == 1
+    assert phrases[0]["median_f0_hz"] == pytest.approx(330.0)
+
+
+def test_segment_voiced_phrases_handles_empty_and_invalid_inputs():
+    assert segment_voiced_phrases([0.0, 0.02], [np.nan, 0]) == []
+    with pytest.raises(ValueError):
+        segment_voiced_phrases([0.0, 0.02], [220.0])
+    with pytest.raises(ValueError):
+        segment_voiced_phrases([0.0, 0.02], [220.0, 230.0], merge_gap_seconds=-1)
+    with pytest.raises(ValueError):
+        segment_voiced_phrases([0.0, 0.02], [220.0, 230.0], max_phrases=0)
