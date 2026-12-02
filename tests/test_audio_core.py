@@ -1,5 +1,6 @@
 import wave
 import numpy as np
+import pytest
 from audio_core import LibrosaAudioAnalyzer
 
 def test_audio_core_analyzes_generated_audio_fixture(tmp_path):
