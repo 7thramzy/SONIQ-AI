@@ -1,4 +1,4 @@
-"""Stable contracts shared by workers, API adapters and future clients."""
+""""Stable contracts shared by workers, API adapters and future clients."""
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -19,6 +19,9 @@ class AudioAnalysisResult:
     f0_min_hz: float | None = None
     f0_max_hz: float | None = None
     f0_sample_rate_hz: float | None = None
+    f0_voiced_ratio: float | None = None
+    f0_contour_times_seconds: list[float] = field(default_factory=list)
+    f0_contour_hz: list[float | None] = field(default_factory=list)
     quarter_tone_frame_ratio: float | None = None
     notes: list[str] = field(default_factory=list)
     def to_dict(self) -> dict[str, Any]:
