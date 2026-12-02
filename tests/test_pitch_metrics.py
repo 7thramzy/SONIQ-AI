@@ -69,7 +69,7 @@ def test_pitch_ornaments_detect_synthetic_vibrato():
     times = np.arange(0, 4, 1 / sample_rate)
     f0 = 440.0 * (2 ** ((25.0 * np.sin(2 * np.pi * 5.0 * times)) / 1200.0))
     glide_ratio, rate, extent = estimate_pitch_ornaments(times, f0)
-    assert glide_ratio is not None
+    assert glide_ratio is not None and glide_ratio < 0.2
     assert rate == pytest.approx(5.0, abs=0.6)
     assert extent is not None and 35.0 < extent < 80.0
 
