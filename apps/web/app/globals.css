@@ -15,3 +15,10 @@
 .waveform-preview h3{margin:0 0 8px}
 .waveform-chart{display:block;width:100%;height:auto;background:#080d18;border-radius:9px}
 .waveform-line{fill:none;stroke:#60a5fa;stroke-width:1.4;stroke-linecap:round;opacity:.9}
+
+.processing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:18px 0}
+.processing-grid label{display:grid;gap:8px;color:#dbe4ff;font-size:13px}
+.processing-grid .field{width:100%;min-width:0}
+.processed-preview{margin-top:18px;padding-top:14px;border-top:1px solid #293650}
+.processed-preview audio{display:block;width:100%;margin:12px 0}
+.download-link{display:inline-block;color:#c4b5fd;text-decoration:underline;text-underline-offset:3px}
