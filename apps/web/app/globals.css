@@ -22,3 +22,9 @@
 .processed-preview{margin-top:18px;padding-top:14px;border-top:1px solid #293650}
 .processed-preview audio{display:block;width:100%;margin:12px 0}
 .download-link{display:inline-block;color:#c4b5fd;text-decoration:underline;text-underline-offset:3px}
+
+.ab-preview{margin:12px 0 18px;padding:14px;border:1px solid #34415d;border-radius:14px;background:rgba(20,29,48,.45)}
+.ab-switch{display:flex;gap:10px;flex-wrap:wrap}
+.ab-button{min-width:112px}
+.ab-button.active{background:#6d5bd0;border-color:#a78bfa;box-shadow:0 0 0 2px rgba(167,139,250,.2)}
+.ab-preview audio{display:block;width:100%;margin-top:12px}
