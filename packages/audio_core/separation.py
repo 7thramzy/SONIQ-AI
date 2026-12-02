@@ -43,7 +43,8 @@ class AudioSeparatorAdapter:
         outputs = separator.separate(str(source))
         safe_outputs: list[str] = []
         for output in outputs:
-            resolved = Path(output).resolve()
+            candidate = Path(output)
+            resolved = (candidate if candidate.is_absolute() else destination / candidate).resolve()
             if resolved.parent != destination or not resolved.is_file() or resolved.stat().st_size == 0:
                 raise RuntimeError("Separator returned an invalid output artifact")
             safe_outputs.append(str(resolved))
