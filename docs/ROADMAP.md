@@ -1,44 +1,43 @@
 # Roadmap
 
 ## Phase 0 — Foundation
-- [x] Confirm repository and default branch.
-- [x] Create isolated bootstrap branch.
-- [ ] Establish monorepo layout and local development stack.
-- [ ] Add API, worker, MCP, and web health checks.
-- [ ] Add CI lint/type/test/build gates.
+- [x] Monorepo, API, worker, MCP and RTL web skeleton.
+- [x] Docker Compose image build validation in CI.
+- [x] Python contract tests.
+- [ ] Runtime health checks and full Compose smoke test.
 
-## Phase 1 — Secure project and asset workflow
-- [ ] Authentication and project ownership.
-- [ ] Upload intents and private object storage.
-- [ ] Asset metadata, validation, and immutable originals.
-- [ ] Job queue, status, cancellation, and audit log.
+## Phase 1 — Reusable engine and first analysis
+- [x] Stable reusable AudioAnalyzer protocol and result contract.
+- [x] First librosa CPU adapter.
+- [x] Worker invokes the shared audio-core package.
+- [x] Synthetic WAV fixture test for duration, channels and continuous F0.
+- [ ] Real Arabic vocal/reference fixture validation and calibration.
+- [ ] BPM/tempo and section-boundary evaluation on real material.
+- [ ] More robust loudness/true-peak and stereo analysis.
 
-## Phase 2 — Audio analysis
-- [ ] Decode/probe, duration, sample rate, channels.
-- [ ] BPM/tempo and section analysis with confidence.
-- [ ] Loudness, peak, true-peak, spectrum, stereo analysis.
-- [ ] Continuous F0/pitch curves and Arabic quarter-tone-aware representation.
-- [ ] Reference comparison report.
+## Phase 2 — Secure project and asset workflow
+- [ ] Per-user authentication and project ownership.
+- [ ] Private object storage and signed upload/download URLs.
+- [ ] File-signature validation, malware scanning and quotas.
+- [ ] Job cancellation, retry policy, idempotency and audit log.
 
-## Phase 3 — Audio processing
+## Phase 3 — Arabic-aware audio intelligence
+- [ ] Continuous F0 curves and pitch visualization.
+- [ ] Quarter-tone interval analysis and vocal ornamentation features.
+- [ ] Maqam model with confidence, uncertainty and expert-reviewed dataset.
+- [ ] Vocal/reference alignment and singing-specific evaluation.
+
+## Phase 4 — Audio processing
 - [ ] Source separation adapter and model evaluation.
-- [ ] Vocal cleanup and timing tools.
-- [ ] Non-destructive effects chain.
+- [ ] Vocal cleanup and non-destructive effects chain.
 - [ ] Mix rendering and version comparison.
 - [ ] Mastering and export quality checks.
 
-## Phase 4 — MCP and agent workflows
-- [ ] Authenticated MCP server.
-- [ ] Project/asset/analysis/job tools.
-- [ ] Approval mode and safe automatic mode.
-- [ ] Tool contract tests and permission tests.
-
-## Phase 5 — Studio experience
-- [ ] RTL-first project dashboard.
-- [ ] Upload and asset browser.
-- [ ] Waveform/timeline and stem mixer.
-- [ ] Analysis panels and mix-plan editor.
-- [ ] A/B preview, version history, export.
+## Phase 5 — MCP and Studio workflows
+- [x] MCP project, asset listing, analysis dispatch and job status tools.
+- [ ] Analyze / Assist / Auto Engineer modes with explicit approval semantics.
+- [ ] Waveform/timeline, stem mixer, mix-plan editor and A/B preview.
+- [ ] Version history and export UI.
 
 ## Release gates
-A feature is not marked complete until automated tests pass and a real audio fixture has been processed end-to-end. Do not label a stub or mocked adapter as working audio processing.
+A feature is not marked complete until automated tests pass and a representative real audio fixture has been processed end-to-end. Never label a stub or mocked adapter as working audio processing.

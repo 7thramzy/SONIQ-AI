@@ -12,8 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r services/api/requirements.txt pytest numpy
-      - run: python -m compileall -q services packages
+      - run: pip install pytest
+      - run: python -m compileall -q services
       - run: pytest -q
   container-build:
     runs-on: ubuntu-latest

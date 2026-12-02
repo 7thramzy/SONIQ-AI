@@ -1,30 +1,27 @@
 # SONIQ AI
 
-**Arabic-first, cloud-based AI audio engineering studio with an MCP interface.**
+**Arabic-first, cloud-based AI audio engineering studio with a reusable audio engine and MCP interface.**
 
-SONIQ AI is designed to help analyze, organize, mix, and master user-provided audio, with special attention to Arabic singing, maqamat, quarter tones, melisma, zaffat, and sheilat.
+SONIQ AI is designed to analyze and process user-provided audio, with special attention to Arabic singing, maqamat, quarter tones, melisma, zaffat, and sheilat.
 
-> Current status: foundation/bootstrap in progress. Audio processing features are not yet production-ready.
+> Current status: working foundation plus first CPU audio-analysis adapter. This is not yet a complete mixing/mastering studio or production deployment.
 
-## Product pillars
+## Reusable architecture
 
-- Arabic-first UX (RTL) and Arabic-aware audio analysis.
-- Cloud processing with queued, observable jobs.
-- Immutable originals and versioned renders.
-- MCP server exposing safe, authenticated studio actions to compatible agents.
-- Private-first deployment, designed to support multi-user operation later.
+- packages/audio_core — reusable, UI/MCP-independent analysis contracts and replaceable engine adapters.
+- services/api — FastAPI project, asset and asynchronous job API.
+- services/worker — background execution of audio-core components.
+- services/mcp — MCP tools that orchestrate the same API and workers; no heavy DSP inside MCP calls.
+- apps/web — Arabic RTL studio interface.
 
-## Planned workspace
+The same audio-core component can be reused by the web-backed worker, MCP-triggered workflows, batch processing and future integrations without duplicating DSP code.
 
-- `apps/web` — Next.js studio UI.
-- `services/api` — FastAPI application and job API.
-- `services/mcp` — MCP server; orchestration only, no heavy DSP in tool calls.
-- `services/worker` — asynchronous audio processing workers.
-- `packages/audio-core` — reusable analysis and DSP adapters.
-- `docs` — architecture, security, roadmap, and audio-quality notes.
+## Implemented audio analysis
 
-## Development
+The first LibrosaAudioAnalyzer adapter reports decoded duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, spectral rolloff, zero-crossing rate and continuous F0 estimates from a bounded segment. Pitch is not snapped to twelve-tone equal temperament. These are estimates, not a maqam classifier; validate on real Arabic vocals before relying on them.
 
-The initial bootstrap will add local development services and health checks. See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
+## Not implemented yet
 
-Never commit secrets, API keys, uploaded audio, model weights, or generated renders.
+Maqam recognition, source separation, singing alignment, effects, mixing, mastering, reference matching, versioned renders, export, multi-user authentication and production-grade private storage remain future work.
+
+See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
