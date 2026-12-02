@@ -12,9 +12,9 @@ from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
 from .models import Asset, Job, Project
-from .schemas import AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
 from .security import require_api_key
-from .tasks import analyze_asset, process_asset, separate_asset
+from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
 
 Base.metadata.create_all(bind=engine)
 Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
@@ -234,6 +234,55 @@ def enqueue_separation(project_id: str, asset_id: str, db: Session = Depends(get
         db.commit()
         raise HTTPException(503, "Separation worker queue unavailable") from exc
     return job
+
+
+
+@app.post(
+    "/v1/projects/{project_id}/mixdowns",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_mixdown(project_id: str, payload: AudioMixRequest, db: Session = Depends(get_db)):
+    source = db.query(Asset).filter_by(
+        id=payload.source_asset_id, project_id=project_id
+    ).first()
+    if not source:
+        raise HTTPException(404, "Source asset not found in project")
+    stem_ids = [stem.asset_id for stem in payload.stems]
+    found = db.query(Asset).filter(
+        Asset.project_id == project_id, Asset.id.in_(stem_ids)
+    ).all()
+    if len(found) != len(stem_ids):
+        raise HTTPException(404, "One or more stem assets were not found in project")
+    job = Job(
+        project_id=project_id,
+        asset_id=source.id,
+        kind="audio_mixdown",
+        status="queued",
+        result_json=payload.model_dump_json(),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        mixdown_assets.delay(job.id)
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Mixdown queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Mixdown worker queue unavailable") from exc
+    return job
+
+
+@app.get(
+    "/v1/projects/{project_id}/jobs",
+    response_model=list[JobOut],
+    dependencies=[Depends(require_api_key)],
+)
+def list_project_jobs(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    return db.query(Job).filter_by(project_id=project_id).order_by(Job.created_at.desc()).limit(100).all()
 
 
 @app.get("/v1/jobs/{job_id}", response_model=JobOut, dependencies=[Depends(require_api_key)])
