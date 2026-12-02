@@ -140,6 +140,7 @@ def process_asset(job_id: str):
             size_bytes=output_path.stat().st_size,
         )
         db.add(rendered)
+        db.flush()  # Materialize the generated asset ID before recording job provenance.
         payload = {
             'source_asset_id': asset.id,
             'output_asset_id': rendered.id,
