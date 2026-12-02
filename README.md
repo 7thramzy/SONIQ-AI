@@ -21,6 +21,10 @@ The same audio-core components can be reused by web workflows, MCP-triggered wor
 
 The LibrosaAudioAnalyzer reports decoded duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, spectral rolloff, zero-crossing rate and continuous F0 estimates from a bounded segment. Pitch is not snapped to twelve-tone equal temperament. These are estimates, not a maqam classifier.
 
+## Audio preview
+
+The studio can fetch an uploaded original through the authenticated asset-content endpoint and play it in the browser. After analysis, it overlays voiced-phrase and stable-pitch candidate intervals on a compact timeline. The original asset remains unchanged; this is a review aid, not a multitrack editor.
+
 ## Source separation
 
 A reusable SourceSeparator contract and an adapter for the audio-separator Python package are wired to an isolated Celery queue. Start the optional worker with:
