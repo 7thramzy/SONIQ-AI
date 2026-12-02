@@ -1,6 +1,7 @@
 import os, uuid
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .config import settings
 from .db import Base, engine, get_db
@@ -11,6 +12,7 @@ from .tasks import analyze_asset
 Base.metadata.create_all(bind=engine)
 Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
 app = FastAPI(title='SONIQ AI API', version='0.1.0', description='Arabic-first cloud audio engineering backend')
+app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:3000'], allow_credentials=False, allow_methods=['GET','POST','OPTIONS'], allow_headers=['Authorization','Content-Type'])
 @app.get('/health')
 def health(): return {'status': 'ok', 'service': 'soniq-api'}
 @app.post('/v1/projects', response_model=ProjectOut, dependencies=[Depends(require_api_key)])
@@ -34,8 +36,7 @@ async def upload_asset(project_id: str, file: UploadFile = File(...), db: Sessio
                 out.write(chunk)
     except Exception:
         target.unlink(missing_ok=True); raise
-    asset = Asset(project_id=project_id, filename=Path(file.filename or stored).name[:255], stored_name=stored,
-      content_type=file.content_type or 'application/octet-stream', size_bytes=size)
+    asset = Asset(project_id=project_id, filename=Path(file.filename or stored).name[:255], stored_name=stored, content_type=file.content_type or 'application/octet-stream', size_bytes=size)
     db.add(asset); db.commit(); db.refresh(asset); return asset
 @app.get('/v1/projects/{project_id}/assets', response_model=list[AssetOut], dependencies=[Depends(require_api_key)])
 def list_assets(project_id: str, db: Session = Depends(get_db)):
@@ -45,12 +46,10 @@ def list_assets(project_id: str, db: Session = Depends(get_db)):
 def enqueue_analysis(project_id: str, asset_id: str, db: Session = Depends(get_db)):
     asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
     if not asset: raise HTTPException(404, 'Asset not found in project')
-    job = Job(project_id=project_id, asset_id=asset_id, kind='media_probe', status='queued')
-    db.add(job); db.commit(); db.refresh(job)
+    job = Job(project_id=project_id, asset_id=asset_id, kind='media_probe', status='queued'); db.add(job); db.commit(); db.refresh(job)
     try: analyze_asset.delay(job.id)
     except Exception as exc:
-        job.status='failed'; job.error='Queue unavailable: ' + str(exc)[:400]; db.commit()
-        raise HTTPException(503, 'Audio worker queue unavailable')
+        job.status='failed'; job.error='Queue unavailable: ' + str(exc)[:400]; db.commit(); raise HTTPException(503, 'Audio worker queue unavailable')
     return job
 @app.get('/v1/jobs/{job_id}', response_model=JobOut, dependencies=[Depends(require_api_key)])
 def get_job(job_id: str, db: Session = Depends(get_db)):
