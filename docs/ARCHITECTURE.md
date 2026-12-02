@@ -80,3 +80,8 @@ The analysis result includes up to 100 voiced-phrase intervals derived from the 
 ### Stable pitch-region candidates
 
 The analysis contract exposes up to 200 `pitch_event_candidates`. The detector applies a short median filter to continuous F0 and emits regions with a low local cents-per-second slope for at least 120 ms by default. Rapid transitions and unvoiced frames are excluded; output includes timing, median Hz, pitch spread and median slope. These are stable-region candidates for human review, not note transcription, note-onset detection, syllable alignment or maqam identification. Thresholds require calibration on annotated Arabic vocal material.
+
+
+## Authenticated audio preview
+
+The API exposes `GET /v1/projects/{project_id}/assets/{asset_id}/content` behind the existing bearer-key dependency. It verifies that the asset belongs to the requested project and serves only the stored file resolved beneath that project's storage directory. The web client fetches the content with its in-memory key and creates a browser object URL for native audio playback. This is a development preview path; shared-key auth is not per-user authorization and production delivery should move to short-lived signed object-storage URLs.
