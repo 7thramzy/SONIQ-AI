@@ -57,7 +57,7 @@ function pitchPath(features: AnalysisFeatures): string {
 }
 
 export default function Home() {
-  const [name, setName] = useState('مشروعي الصوتي');
+  const [name, setName] = useState('مشروعي الصوتي');\n  const [apiKey, setApiKey] = useState('');
   const [project, setProject] = useState<Project | null>(null);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -68,7 +68,7 @@ export default function Home() {
   const contour = analysis ? pitchPath(analysis) : '';
 
   async function call(path: string, init: RequestInit = {}) {
-    const response = await fetch(API + path, init);
+    const headers = new Headers(init.headers);\n    if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);\n    const response = await fetch(API + path, { ...init, headers });
     if (!response.ok) throw new Error((await response.text()) || ('HTTP ' + response.status));
     return response.json();
   }
@@ -113,7 +113,7 @@ export default function Home() {
   return <main className="shell">
     <header className="top"><div className="brand">SONIQ <span style={{ color: '#a78bfa' }}>AI</span></div><span className="status">نسخة تأسيسية · Cloud-first</span></header>
     <section className="hero"><p className="muted">استوديو هندسة صوتية بالذكاء الاصطناعي</p><h1>صوتك، بإمكانات استوديو ذكي.</h1><p className="muted">مساحة عربية لتحليل الملفات الصوتية وتجهيز مسار عمل احترافي للمزج والمعالجة.</p></section>
-    <section className="panel"><h2>١. أنشئ مشروعًا</h2><div className="row"><input className="field" value={name} onChange={e => setName(e.target.value)} aria-label="اسم المشروع" /><button className="btn" onClick={createProject} disabled={busy || !name.trim()}>إنشاء المشروع</button></div>{project && <p className="muted">المشروع: {project.name} · {project.id}</p>}</section>
+    <section className="panel"><h2>مفتاح الوصول (اختياري)</h2><input className="field" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Bearer API key إذا كان مفعّلًا" aria-label="مفتاح API" /><p className="muted">يبقى في ذاكرة الصفحة الحالية فقط. هذا المفتاح المشترك للتطوير، وليس نظام حسابات أو مصادقة إنتاجية.</p></section>\n    <section className="panel"><h2>١. أنشئ مشروعًا</h2><div className="row"><input className="field" value={name} onChange={e => setName(e.target.value)} aria-label="اسم المشروع" /><button className="btn" onClick={createProject} disabled={busy || !name.trim()}>إنشاء المشروع</button></div>{project && <p className="muted">المشروع: {project.name} · {project.id}</p>}</section>
     <section className="panel"><h2>٢. ارفع ملفًا صوتيًا</h2><div className="drop"><input type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.opus,audio/*" onChange={e => setFile(e.target.files?.[0] || null)} /><p className="muted">WAV · MP3 · FLAC · M4A · AAC · OGG</p><button className="btn" onClick={upload} disabled={busy || !project || !file}>رفع الملف</button></div>{asset && <p className="muted">{asset.filename} · {(asset.size_bytes / 1024 / 1024).toFixed(2)} MB</p>}</section>
     <section className="panel"><h2>٣. تحليل الملف</h2><p className="muted">يفحص الملف ثم يحلل الإيقاع والطيف ومنحنى الطبقة الصوتية المستمر دون إجباره على نغمات متساوية المسافات.</p><button className="btn" onClick={analyze} disabled={busy || !asset}>بدء التحليل</button>
       {job && <div><p><span className="status">{job.status}</span> · Job {job.id}</p>{analysis && <section className="pitch-panel" aria-label="تحليل الطبقة الصوتية">
