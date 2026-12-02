@@ -44,7 +44,7 @@ Separation requests are queued on the dedicated `separation` queue. The opt-in C
 
 ## Current analysis adapter
 
-`LibrosaAudioAnalyzer` extracts duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, rolloff, zero-crossing rate and a bounded continuous F0 estimate. The F0 segment is limited to 45 seconds to keep CPU jobs predictable. Tempo/confidence are heuristics. No maqam identification or singing alignment is claimed.
+`LibrosaAudioAnalyzer` extracts duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, rolloff, zero-crossing rate and a bounded continuous F0 estimate. The F0 segment is limited to 45 seconds to keep CPU jobs predictable. The result includes a uniformly sampled F0 contour (up to 600 points), matching timestamps, and a voiced-frame ratio; unvoiced frames remain null. Tempo/confidence are heuristics. No maqam identification or singing alignment is claimed.
 
 ## Current separation adapter
 
@@ -62,3 +62,6 @@ Current bootstrap authentication is a single shared API key, not per-user identi
 ## Arabic continuous-pitch descriptors
 
 The CPU analyzer keeps F0 estimates continuous and reports an exploratory `quarter_tone_frame_ratio`: the share of voiced frames within a configurable cents tolerance of a 50-cent offset from the nearest 12-TET semitone grid, referenced to A4=440 Hz. This is a signal descriptor only. It is not a maqam classifier and can be influenced by glides, vibrato, tuning drift, and pitch-tracking errors. It must not be used to label a performance's maqam without a separately evaluated model and expert-reviewed dataset.
+
+
+The compact contour is intended for waveform/pitch-lane visualization and later vocal inspection. Its timestamps are relative to the analyzed audio segment; values are Hz and are not rounded to note names. The 600-point cap bounds API payload size while retaining the analyzed segment's first and last sample positions. The voiced-frame ratio is a tracking-coverage indicator, not a vocal-quality score.
