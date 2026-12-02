@@ -31,7 +31,7 @@ services:
       MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}
       SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
       SEPARATION_MODEL_DIR: /models
-    ports: ['8000:8000']
+    ports: ['127.0.0.1:8000:8000']
     volumes: [soniq_audio:/data, soniq_models:/models]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
@@ -68,13 +68,13 @@ services:
       SONIQ_API_URL: http://api:8000
       SONIQ_MCP_TOKEN: ${API_KEY:-}
       MCP_TRANSPORT: streamable-http
-    ports: ['8001:8000']
+    ports: ['127.0.0.1:8001:8000']
     depends_on: [api]
   web:
     build: ./apps/web
     environment:
       NEXT_PUBLIC_SONIQ_API_URL: http://localhost:8000
-    ports: ['3000:3000']
+    ports: ['127.0.0.1:3000:3000']
     depends_on: [api]
 volumes:
   soniq_postgres:

@@ -29,7 +29,7 @@ Batch jobs ┘          ▲              │                          │
 - `LibrosaAudioAnalyzer`: first CPU analysis adapter.
 - `AudioSeparatorAdapter`: optional adapter around the audio-separator Python package. The heavy dependency runs only in the isolated separation worker, not in the API or MCP process.
 
-Separation requests are queued on the dedicated `separation` queue. The opt-in Compose profile is started with `docker compose --profile separation up --build`. The first run may download model weights into a persistent volume. Generated stems are registered as new project assets and linked to the originating job.
+Separation requests are queued on the dedicated `separation` queue. The opt-in Compose profile is started with `docker compose --profile separation up --build`. The first run may download model weights into a persistent volume. Generated stems are registered as new project assets and linked to the originating job. CI builds the isolated worker image separately; it does not download model weights or claim inference quality. End-to-end inference still requires a representative user-authorized audio fixture and model-cache download.
 
 ## Core invariants
 
@@ -56,54 +56,46 @@ MCP exposes project/asset/job operations and dispatches analysis/separation jobs
 
 ## Security boundary
 
-Current bootstrap authentication is a single shared API key, not per-user identity or project ownership. Local Compose storage is not production private storage. Before public deployment: add real user auth, ownership checks, private object storage and signed URLs, strict media validation, quotas, TLS, rate limits, audit events and secret management. Do not expose API/MCP ports publicly yet.
+Protected API routes now fail closed: if `API_KEY` is missing, requests receive HTTP 503 instead of silently bypassing authentication; malformed or incorrect bearer credentials receive HTTP 401. The shared secret is compared with constant-time comparison. The API, MCP and web ports in the local Compose configuration bind to loopback only. Health and readiness probes remain unauthenticated for container orchestration.
 
+This is still a single-operator bootstrap, not multi-user authentication or project ownership. Local Compose storage is not production private storage. Before public deployment: add real user auth, ownership checks, private object storage and signed URLs, malware scanning, per-user quotas, rate limits, audit events, TLS, backup/restore testing and secret rotation. See `docs/SECURITY.md`. Do not expose API/MCP ports publicly yet.
 
 ## Arabic continuous-pitch descriptors
 
 The CPU analyzer keeps F0 estimates continuous and reports an exploratory `quarter_tone_frame_ratio`: the share of voiced frames within a configurable cents tolerance of a 50-cent offset from the nearest 12-TET semitone grid, referenced to A4=440 Hz. This is a signal descriptor only. It is not a maqam classifier and can be influenced by glides, vibrato, tuning drift, and pitch-tracking errors. It must not be used to label a performance's maqam without a separately evaluated model and expert-reviewed dataset.
 
-
 The compact contour is intended for waveform/pitch-lane visualization and later vocal inspection. Its timestamps are relative to the analyzed audio segment; values are Hz and are not rounded to note names. The 600-point cap bounds API payload size while retaining the analyzed segment's first and last sample positions. The voiced-frame ratio is a tracking-coverage indicator, not a vocal-quality score.
-
 
 ### Exploratory vocal ornament descriptors
 
 The analysis contract also exposes a sustained-direction glide-frame ratio and an exploratory vibrato rate/extent estimate. Glide runs require sustained directional motion so individual vibrato half-cycles are less likely to be counted as glides. Vibrato is estimated from the strongest contiguous voiced segment after linear-trend removal, using a 3–9 Hz spectral peak. Short, irregular or interrupted contours may return null. These metrics are aids for inspection only and require evaluation against expert-annotated Arabic vocal recordings before they can support automated editing.
 
-
 ### Voiced phrase segmentation
 
 The analysis result includes up to 100 voiced-phrase intervals derived from the full-resolution F0 track. Short tracker dropouts (default <=180 ms) are merged into a phrase; longer unvoiced gaps split phrases, and segments shorter than 250 ms are omitted. Each interval includes start/end/duration, median F0 and 10th/90th percentile F0. This is voiced-activity segmentation only: it does not identify syllables, words, breaths with certainty, or musical note boundaries. The UI presents these intervals for manual inspection.
-
 
 ### Stable pitch-region candidates
 
 The analysis contract exposes up to 200 `pitch_event_candidates`. The detector applies a short median filter to continuous F0 and emits regions with a low local cents-per-second slope for at least 120 ms by default. Rapid transitions and unvoiced frames are excluded; output includes timing, median Hz, pitch spread and median slope. These are stable-region candidates for human review, not note transcription, note-onset detection, syllable alignment or maqam identification. Thresholds require calibration on annotated Arabic vocal material.
 
-
 ## Authenticated audio preview
 
 The API exposes `GET /v1/projects/{project_id}/assets/{asset_id}/content` behind the existing bearer-key dependency. It verifies that the asset belongs to the requested project and serves only the stored file resolved beneath that project's storage directory. The web client fetches the content with its in-memory key and creates a browser object URL for native audio playback. This is a development preview path; shared-key auth is not per-user authorization and production delivery should move to short-lived signed object-storage URLs.
-
 
 ### Compact waveform envelope
 
 The analysis contract includes up to 1,200 RMS envelope samples with matching timestamps. The web studio renders this as a bounded waveform overview above the voiced-phrase and pitch-region lanes. It is a visual amplitude envelope, not a sample-accurate editor or spectrogram; the original audio remains separately playable.
 
-
 ## Non-destructive DSP starter
 
 `packages/audio_core/processing.py` provides a pure array-in/array-out starter chain with optional high-pass filtering, an envelope-following compressor, makeup gain and explicit peak normalization. The authenticated API accepts bounded settings at `POST /v1/projects/{project_id}/assets/{asset_id}/process`; MCP exposes the same operation as `process_audio`. Celery reads the source, processes mono/stereo decoded audio and writes a new PCM-24 WAV beneath a job-specific `processed/` directory. A new Asset record and job provenance record the source ID, output ID and settings. The asset-content endpoint permits safe nested paths only when their resolved location remains inside the project directory. The web UI requires an explicit user click to queue the render and provides playback/download of the new copy. The uploaded source is never overwritten. This remains a starter cleanup chain—not a production compressor/mastering engine—and has not been tuned against real Arabic vocal material.
-
 
 ## Non-destructive stem mixdown
 
 `packages/audio_core/mixing.py` provides a reusable array-level mixer for mono/stereo stems. It applies bounded per-stem dB gain, duplicates mono to stereo when needed, zero-pads shorter files to the longest input and can apply an explicit peak ceiling. It never mutates input arrays. The API validates project membership and queues an asynchronous mixdown job; the worker requires a common sample rate, writes a new PCM-24 WAV under a job-specific directory and records source/stem/output IDs and the exact settings snapshot in job provenance. The original upload and separated stems are not overwritten. The MCP tool `mixdown_audio` exposes the same operation. The web studio sends its current gain/mute/solo choices, polls the job, previews the result and offers WAV download. Recent project jobs are available through the API and shown in the studio. This is synchronized offline summing of already-separated stem files, not a live synchronized multitrack player, editable reusable mix-plan library, or mastering chain.
 
-
 ### Analysis coverage guard and runtime smoke
 
 The Librosa adapter rejects invalid sample-rate/pitch-window configuration and continues to reject clips shorter than 0.5 seconds. When voiced F0 coverage is below 35% (or unavailable), the result adds an explicit warning so consumers do not over-interpret pitch and ornament descriptors from sparse tracking. This warning is a guardrail, not a calibrated confidence score.
 
-CI now includes a Compose runtime smoke script that starts PostgreSQL, Redis, the API and the analysis worker, then creates a project, uploads a generated WAV fixture, queues analysis, polls the job and checks the serialized result. This verifies the service-to-worker path with synthetic material; it does not replace evaluation on consented, expert-annotated Arabic vocals.
+CI includes a Compose runtime smoke script that starts PostgreSQL, Redis, the API and the analysis worker, then creates a project, uploads a generated WAV fixture, queues analysis, polls the job and checks the serialized result. This verifies the service-to-worker path with synthetic material; it does not replace evaluation on consented, expert-annotated Arabic vocals.

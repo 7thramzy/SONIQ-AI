@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, 'codex/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/**']
 jobs:
   contracts:
     runs-on: ubuntu-latest
@@ -22,6 +22,14 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - run: docker compose --profile separation config --quiet
       - run: docker compose build
+  separation-image-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build isolated CPU separation worker image
+        run: docker compose --profile separation build separation-worker
   runtime-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20
