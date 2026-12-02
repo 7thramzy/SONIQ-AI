@@ -42,3 +42,28 @@ class AudioProcessRequest(BaseModel):
     release_ms: float = Field(default=100.0, gt=0, le=5000)
     makeup_gain_db: float = Field(default=0.0, ge=-24, le=24)
     peak_target_dbfs: float | None = Field(default=None, ge=-24, le=0)
+
+
+
+class MixStemInput(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=36)
+    gain_db: float = Field(default=0.0, ge=-60, le=12)
+    muted: bool = False
+
+
+class AudioMixRequest(BaseModel):
+    source_asset_id: str = Field(min_length=1, max_length=36)
+    stems: list[MixStemInput] = Field(min_length=2, max_length=16)
+    peak_target_dbfs: float | None = Field(default=-1.0, ge=-24, le=0)
+
+    @classmethod
+    def model_validate(cls, obj, *args, **kwargs):
+        payload = super().model_validate(obj, *args, **kwargs)
+        ids = [stem.asset_id for stem in payload.stems]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Each stem asset may appear only once in a mix")
+        if payload.source_asset_id in ids:
+            raise ValueError("The source asset cannot also be used as a stem")
+        if all(stem.muted for stem in payload.stems):
+            raise ValueError("At least one stem must be audible")
+        return payload
