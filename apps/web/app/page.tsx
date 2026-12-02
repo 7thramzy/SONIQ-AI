@@ -70,6 +70,7 @@ export default function Home() {
   const [asset, setAsset] = useState<Asset | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const analysis = readAnalysis(job);
@@ -99,6 +100,12 @@ export default function Home() {
       const data = new FormData(); data.append('file', file);
       const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
       setAsset(a); setJob(null);
+      const headers = new Headers();
+      if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
+      const preview = await fetch(API + '/v1/projects/' + project.id + '/assets/' + a.id + '/content', { headers });
+      if (!preview.ok) throw new Error('تم رفع الملف، لكن تعذّر تحميل معاينة التشغيل: ' + preview.status);
+      const blobUrl = URL.createObjectURL(await preview.blob());
+      setAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return blobUrl; });
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -126,7 +133,21 @@ export default function Home() {
     <section className="panel"><h2>مفتاح الوصول (اختياري)</h2><input className="field" type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="Bearer API key إذا كان مفعّلًا" aria-label="مفتاح API" /><p className="muted">يبقى في ذاكرة الصفحة الحالية فقط. هذا المفتاح المشترك للتطوير، وليس نظام حسابات أو مصادقة إنتاجية.</p></section>
     <section className="panel"><h2>١. أنشئ مشروعًا</h2><div className="row"><input className="field" value={name} onChange={e => setName(e.target.value)} aria-label="اسم المشروع" /><button className="btn" onClick={createProject} disabled={busy || !name.trim()}>إنشاء المشروع</button></div>{project && <p className="muted">المشروع: {project.name} · {project.id}</p>}</section>
     <section className="panel"><h2>٢. ارفع ملفًا صوتيًا</h2><div className="drop"><input type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.opus,audio/*" onChange={e => setFile(e.target.files?.[0] || null)} /><p className="muted">WAV · MP3 · FLAC · M4A · AAC · OGG</p><button className="btn" onClick={upload} disabled={busy || !project || !file}>رفع الملف</button></div>{asset && <p className="muted">{asset.filename} · {(asset.size_bytes / 1024 / 1024).toFixed(2)} MB</p>}</section>
-    <section className="panel"><h2>٣. تحليل الملف</h2><p className="muted">يفحص الملف ثم يحلل الإيقاع والطيف ومنحنى الطبقة الصوتية المستمر دون إجباره على نغمات متساوية المسافات.</p><button className="btn" onClick={analyze} disabled={busy || !asset}>بدء التحليل</button>
+    {asset && audioUrl && <section className="panel audio-timeline">
+      <h2>معاينة الصوت والمسار الزمني</h2>
+      <p className="muted">استمع إلى الملف الأصلي وراجع مواضع المقاطع والمناطق النغمية بعد اكتمال التحليل. لا يتم تعديل الملف الأصلي.</p>
+      <audio controls preload="metadata" src={audioUrl} />
+      {analysis && <div className="timeline-lanes">
+        <div className="timeline-lane"><strong>المقاطع الصوتية</strong><div className="timeline-track">
+          {analysis.vocal_phrases?.map(item => <span key={item.index} className="timeline-marker phrase-marker" title={'المقطع ' + item.index} style={{left: ((item.start_seconds / (analysis.duration_seconds || 1)) * 100) + '%', width: (Math.max(0.5, item.duration_seconds / (analysis.duration_seconds || 1) * 100)) + '%'}} />)}
+        </div></div>
+        <div className="timeline-lane"><strong>مناطق الاستقرار</strong><div className="timeline-track">
+          {analysis.pitch_event_candidates?.map(item => <span key={item.index} className="timeline-marker pitch-marker" title={'منطقة ' + item.index} style={{left: ((item.start_seconds / (analysis.duration_seconds || 1)) * 100) + '%', width: (Math.max(0.5, item.duration_seconds / (analysis.duration_seconds || 1) * 100)) + '%'}} />)}
+        </div></div>
+        <div className="timeline-axis"><span>00:00</span><span>{(analysis.duration_seconds || 0).toFixed(1)}s</span></div>
+      </div>}
+    </section>}
+    <section className="panel"><h2>٤. تحليل الملف</h2><p className="muted">يفحص الملف ثم يحلل الإيقاع والطيف ومنحنى الطبقة الصوتية المستمر دون إجباره على نغمات متساوية المسافات.</p><button className="btn" onClick={analyze} disabled={busy || !asset}>بدء التحليل</button>
       {job && <div><p><span className="status">{job.status}</span> · Job {job.id}</p>{analysis && <section className="pitch-panel" aria-label="تحليل الطبقة الصوتية">
         <h3>منحنى الطبقة الصوتية (F0)</h3><p className="muted">التردد بالهرتز عبر الزمن · الفجوات تعني أن المتعقّب لم يكتشف صوتًا واضحًا في تلك الإطارات.</p>
         {contour ? <svg className="pitch-chart" viewBox="0 0 900 180" role="img" aria-label="منحنى التردد الأساسي للصوت عبر الزمن"><path d="M12 16 H888 M12 90 H888 M12 164 H888" className="chart-grid" /><path d={contour} className="pitch-line" /></svg> : <p className="muted">لا توجد عينات F0 كافية لعرض المنحنى.</p>}
