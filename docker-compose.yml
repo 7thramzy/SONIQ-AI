@@ -21,7 +21,7 @@ services:
       timeout: 3s
       retries: 10
   api:
-    build: ./services/api
+    build: {context: ., dockerfile: services/api/Dockerfile}
     environment:
       DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
       REDIS_URL: redis://redis:6379/0
