@@ -23,7 +23,7 @@ The LibrosaAudioAnalyzer reports decoded duration, sample rate, channels, estima
 
 ## Audio preview
 
-The studio can fetch an uploaded original through the authenticated asset-content endpoint and play it in the browser. After analysis, it overlays voiced-phrase and stable-pitch candidate intervals on a compact timeline. The original asset remains unchanged; this is a review aid, not a multitrack editor.
+The studio can fetch an uploaded original through the authenticated asset-content endpoint and play it in the browser. After analysis, it renders a compact RMS waveform envelope and overlays voiced-phrase and stable-pitch candidate intervals on a timeline. The original asset remains unchanged; this is a review aid, not a multitrack editor.
 
 ## Source separation
 
