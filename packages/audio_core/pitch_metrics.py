@@ -278,6 +278,8 @@ def detect_pitch_event_candidates(
     slope = np.full(cents.size, np.nan, dtype=float)
     pair_valid = np.isfinite(smoothed[:-1]) & np.isfinite(smoothed[1:])
     slope[:-1][pair_valid] = np.abs(np.diff(smoothed)[pair_valid]) / np.diff(times)[pair_valid]
+    if pair_valid[-1]:
+        slope[-1] = slope[-2]
     stable = np.isfinite(smoothed) & (np.nan_to_num(slope, nan=np.inf) <= max_stable_slope_cents_per_second)
 
     candidates: list[dict[str, float | int]] = []
