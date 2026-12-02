@@ -16,4 +16,4 @@ def test_audio_core_analyzes_generated_audio_fixture(tmp_path):
     assert result.channels == 1
     assert result.f0_median_hz is not None
     assert abs(result.f0_median_hz - 220) < 8
-    assert "not quantized" in " ".join(result.notes)
+    assert "not quantized" in " ".join(result.notes)\n    assert result.f0_voiced_ratio is not None\n    assert result.f0_voiced_ratio > 0.9\n    assert len(result.f0_contour_hz) <= 600\n    assert len(result.f0_contour_times_seconds) == len(result.f0_contour_hz)\n    assert result.f0_contour_hz[0] is not None
