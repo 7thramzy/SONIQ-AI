@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import librosa
 from .base import AudioAnalysisResult
+from .pitch_metrics import estimate_quarter_tone_frame_ratio
 
 class LibrosaAudioAnalyzer:
     name = "librosa-cpu-v1"
@@ -55,4 +56,6 @@ class LibrosaAudioAnalyzer:
             f0_median_hz=float(np.median(valid)) if valid.size else None,
             f0_min_hz=float(np.min(valid)) if valid.size else None,
             f0_max_hz=float(np.max(valid)) if valid.size else None,
-            f0_sample_rate_hz=float(sr / hop), notes=notes)
+            f0_sample_rate_hz=float(sr / hop),
+            quarter_tone_frame_ratio=estimate_quarter_tone_frame_ratio(valid),
+            notes=notes)
