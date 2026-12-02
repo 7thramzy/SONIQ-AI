@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import librosa
 from .base import AudioAnalysisResult
-from .pitch_metrics import estimate_quarter_tone_frame_ratio
+from .pitch_metrics import compact_f0_contour, estimate_quarter_tone_frame_ratio
 
 class LibrosaAudioAnalyzer:
     name = "librosa-cpu-v1"
@@ -42,7 +42,7 @@ class LibrosaAudioAnalyzer:
         f0, voiced, _ = librosa.pyin(pitch_audio, fmin=librosa.note_to_hz("C2"),
                                      fmax=librosa.note_to_hz("B6"), sr=sr,
                                      frame_length=2048, hop_length=hop)
-        valid = f0[np.asarray(voiced, dtype=bool) & np.isfinite(f0)]
+        voiced_mask = np.asarray(voiced, dtype=bool) & np.isfinite(f0) & (f0 > 0)\n        valid = f0[voiced_mask]\n        contour_times, contour_hz, voiced_ratio = compact_f0_contour(\n            np.where(voiced_mask, f0, np.nan), sample_rate=sr, hop_length=hop\n        )
         notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
