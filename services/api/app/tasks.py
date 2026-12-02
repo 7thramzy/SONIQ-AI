@@ -210,7 +210,9 @@ def separate_asset(job_id: str):
                 size_bytes=output_path.stat().st_size,
             )
             db.add(stem_asset)
+            db.flush()  # Capture the durable asset ID for the studio's stem mixer.
             stems.append({
+                'asset_id': stem_asset.id,
                 'filename': stem_asset.filename,
                 'stored_name': stem_asset.stored_name,
                 'size_bytes': stem_asset.size_bytes,
