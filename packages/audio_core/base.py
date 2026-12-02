@@ -19,6 +19,7 @@ class AudioAnalysisResult:
     f0_min_hz: float | None = None
     f0_max_hz: float | None = None
     f0_sample_rate_hz: float | None = None
+    quarter_tone_frame_ratio: float | None = None
     notes: list[str] = field(default_factory=list)
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
