@@ -10,6 +10,9 @@ type AnalysisFeatures = {
   f0_contour_hz?: (number | null)[];
   f0_voiced_ratio?: number | null;
   quarter_tone_frame_ratio?: number | null;
+  glide_frame_ratio?: number | null;
+  vibrato_rate_hz?: number | null;
+  vibrato_extent_cents?: number | null;
   f0_min_hz?: number | null;
   f0_max_hz?: number | null;
   f0_median_hz?: number | null;
@@ -130,6 +133,9 @@ export default function Home() {
           <span>تغطية الصوت: {analysis.f0_voiced_ratio != null ? (analysis.f0_voiced_ratio * 100).toFixed(1) + '%' : '—'}</span>
           <span>إيقاع مقدّر: {analysis.tempo_bpm ? analysis.tempo_bpm.toFixed(1) + ' BPM' : '—'}</span>
           <span>إطارات قريبة من ربع الصوت: {analysis.quarter_tone_frame_ratio != null ? (analysis.quarter_tone_frame_ratio * 100).toFixed(1) + '%' : '—'}</span>
+          <span>مؤشر الانزلاق: {analysis.glide_frame_ratio != null ? (analysis.glide_frame_ratio * 100).toFixed(1) + '%' : '—'}</span>
+          <span>سرعة الاهتزاز: {analysis.vibrato_rate_hz != null ? analysis.vibrato_rate_hz.toFixed(1) + ' Hz' : '—'}</span>
+          <span>مدى الاهتزاز: {analysis.vibrato_extent_cents != null ? analysis.vibrato_extent_cents.toFixed(1) + ' cents' : '—'}</span>
         </div>
         <p className="muted">هذه مؤشرات استكشافية وليست تشخيصًا للمقام أو حكمًا على جودة الأداء.</p>
       </section>}{job.result_json && <details><summary>عرض بيانات التحليل الخام</summary><pre className="result">{JSON.stringify(JSON.parse(job.result_json), null, 2)}</pre></details>}{job.error && <p className="error">{job.error}</p>}</div>}
