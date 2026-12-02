@@ -92,5 +92,8 @@ class LibrosaAudioAnalyzer:
             f0_contour_times_seconds=contour_times,
             f0_contour_hz=contour_hz,
             quarter_tone_frame_ratio=estimate_quarter_tone_frame_ratio(valid),
+            glide_frame_ratio=glide_ratio,
+            vibrato_rate_hz=vibrato_rate,
+            vibrato_extent_cents=vibrato_extent,
             notes=notes,
         )
