@@ -25,3 +25,5 @@ def test_audio_core_analyzes_generated_audio_fixture(tmp_path):
     assert result.f0_contour_hz[0] is not None
     assert len(result.vocal_phrases) == 1
     assert result.vocal_phrases[0]["median_f0_hz"] == pytest.approx(220, abs=8)
+    assert len(result.pitch_event_candidates) >= 1
+    assert result.pitch_event_candidates[0]["median_f0_hz"] == pytest.approx(220, abs=8)
