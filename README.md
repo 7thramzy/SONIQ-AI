@@ -44,3 +44,8 @@ The separation worker uses CPU mode and caches downloaded model files in the per
 Maqam recognition, singing alignment, richer effects, mixing, mastering, reference matching, robust version comparison, multi-user authentication and production-grade private storage remain future work.
 
 See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
+
+
+### Stem mixdown
+
+After a source-separation job completes and its stem assets are available, the API/MCP can queue an asynchronous mixdown. The studio applies the current per-stem gain, mute and solo state, creates a new WAV asset, and provides preview/download. The job retains the exact settings and source/stem/output asset IDs. This is a non-destructive offline mixdown; synchronized live multitrack playback, editable reusable mix-plan templates and mastering remain future work.
