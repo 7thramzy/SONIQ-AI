@@ -130,7 +130,12 @@ export default function Home() {
     try {
       const data = new FormData(); data.append('file', file);
       const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
-      setAsset(a); setJob(null); setProcessingJob(null);
+      setAsset(a); setJob(null); setProcessingJob(null); setSeparationJob(null);
+      stemAssets.forEach(item => URL.revokeObjectURL(item.url));
+      setStemAssets([]);
+      setStemLevels({});
+      setMutedStemIds([]);
+      setSoloStemId(null);
       setProcessedAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return null; });
       const headers = new Headers();
       if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
@@ -185,10 +190,8 @@ export default function Home() {
                 url: URL.createObjectURL(await response.blob()),
               };
             }));
-            setStemAssets(previous => {
-              previous.forEach(item => URL.revokeObjectURL(item.url));
-              return loaded;
-            });
+            stemAssets.forEach(item => URL.revokeObjectURL(item.url));
+            setStemAssets(loaded);
             setStemLevels(Object.fromEntries(loaded.map(stem => [stem.id, 1])));
             setMutedStemIds([]);
             setSoloStemId(null);
