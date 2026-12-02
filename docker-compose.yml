@@ -30,8 +30,9 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
       MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}
       SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
+      SEPARATION_MODEL_DIR: /models
     ports: ['8000:8000']
-    volumes: [soniq_audio:/data]
+    volumes: [soniq_audio:/data, soniq_models:/models]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -52,7 +53,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
-    volumes: [soniq_audio:/data, soniq_models:/tmp/audio-separator-models]
+      SEPARATION_MODEL_DIR: /models
+    volumes: [soniq_audio:/data, soniq_models:/models]
     depends_on: [api, redis, postgres]
   mcp:
     build: ./services/mcp

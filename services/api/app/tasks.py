@@ -1,4 +1,4 @@
-import json, os, subprocess
+import json, subprocess
 from pathlib import Path
 from celery import Celery
 from sqlalchemy.orm import Session
@@ -6,7 +6,7 @@ from .config import settings
 from .db import SessionLocal
 from .models import Job, Asset
 from audio_core import LibrosaAudioAnalyzer
-from audio_core.separation import AudioSeparatorAdapter, DEFAULT_MODEL
+from audio_core.separation import AudioSeparatorAdapter
 celery = Celery('soniq', broker=settings.redis_url, backend=settings.redis_url)
 celery.conf.update(task_track_started=True, task_serializer='json', result_serializer='json',
                    accept_content=['json'], task_time_limit=3600, task_soft_time_limit=3500,
@@ -62,12 +62,16 @@ def separate_asset(job_id: str):
         if not asset: raise ValueError('Asset record not found')
         job.status = 'processing'; db.commit()
         source = _asset_path(asset)
-        output_dir = (Path(settings.storage_dir) / asset.project_id / 'separated' / job.id).resolve()
-        result = AudioSeparatorAdapter().separate(str(source), str(output_dir), settings.separation_model)
+        project_root = (Path(settings.storage_dir) / asset.project_id).resolve()
+        output_dir = (project_root / 'separated' / job.id).resolve()
+        if project_root not in output_dir.parents:
+            raise ValueError("Separation output escaped project storage")
+        result = AudioSeparatorAdapter().separate(str(source), str(output_dir),
+            settings.separation_model, settings.separation_model_dir)
         stems = []
         for output in result.output_files:
             output_path = Path(output).resolve()
-            relative = output_path.relative_to((Path(settings.storage_dir) / asset.project_id).resolve())
+            relative = output_path.relative_to(project_root)
             stem_asset = Asset(project_id=asset.project_id, filename=output_path.name[:255],
                 stored_name=relative.as_posix(), content_type='audio/wav', size_bytes=output_path.stat().st_size)
             db.add(stem_asset)

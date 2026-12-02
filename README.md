@@ -4,24 +4,35 @@
 
 SONIQ AI is designed to analyze and process user-provided audio, with special attention to Arabic singing, maqamat, quarter tones, melisma, zaffat, and sheilat.
 
-> Current status: working foundation plus first CPU audio-analysis adapter. This is not yet a complete mixing/mastering studio or production deployment.
+> Current status: foundation, CPU analysis adapter and an opt-in source-separation worker workflow. This is not yet a complete mixing/mastering studio or production deployment.
 
 ## Reusable architecture
 
-- packages/audio_core — reusable, UI/MCP-independent analysis contracts and replaceable engine adapters.
+- packages/audio_core — reusable, UI/MCP-independent analysis and source-separation contracts with replaceable adapters.
 - services/api — FastAPI project, asset and asynchronous job API.
-- services/worker — background execution of audio-core components.
-- services/mcp — MCP tools that orchestrate the same API and workers; no heavy DSP inside MCP calls.
+- services/worker — lightweight analysis worker.
+- services/separation-worker — optional, isolated CPU source-separation worker.
+- services/mcp — MCP tools that orchestrate the API and workers; no heavy DSP inside MCP calls.
 - apps/web — Arabic RTL studio interface.
 
-The same audio-core component can be reused by the web-backed worker, MCP-triggered workflows, batch processing and future integrations without duplicating DSP code.
+The same audio-core components can be reused by web workflows, MCP-triggered workflows, batch processing and future integrations without duplicating DSP code.
 
-## Implemented audio analysis
+## Implemented analysis
 
-The first LibrosaAudioAnalyzer adapter reports decoded duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, spectral rolloff, zero-crossing rate and continuous F0 estimates from a bounded segment. Pitch is not snapped to twelve-tone equal temperament. These are estimates, not a maqam classifier; validate on real Arabic vocals before relying on them.
+The LibrosaAudioAnalyzer reports decoded duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, spectral rolloff, zero-crossing rate and continuous F0 estimates from a bounded segment. Pitch is not snapped to twelve-tone equal temperament. These are estimates, not a maqam classifier.
+
+## Source separation
+
+A reusable SourceSeparator contract and an adapter for the audio-separator Python package are wired to an isolated Celery queue. Start the optional worker with:
+
+```bash
+docker compose --profile separation up --build
+```
+
+The separation worker uses CPU mode and caches downloaded model files in the persistent `soniq_models` volume. First use downloads model weights and may take substantial time and memory. The API/MCP call only queues a job; stems are registered as new project assets when processing completes. The selected model is a starting point and must be evaluated on representative Arabic vocals before production use. The package code and model weights can have different terms; verify the selected model's terms before deployment.
 
 ## Not implemented yet
 
-Maqam recognition, source separation, singing alignment, effects, mixing, mastering, reference matching, versioned renders, export, multi-user authentication and production-grade private storage remain future work.
+Maqam recognition, singing alignment, effects, mixing, mastering, reference matching, versioned renders, export, multi-user authentication and production-grade private storage remain future work.
 
 See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
