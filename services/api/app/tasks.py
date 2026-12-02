@@ -279,6 +279,12 @@ def mixdown_assets(job_id: str):
         return payload
     except Exception as exc:
         db.rollback()
+        if output_path is not None:
+            output_path.unlink(missing_ok=True)
+            try:
+                output_path.parent.rmdir()
+            except OSError:
+                pass
         if job:
             job = db.get(Job, job_id)
             if job:
