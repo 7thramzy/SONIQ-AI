@@ -27,7 +27,7 @@ Batch jobs ┘          ▲              │                         │
 2. Every render must be a new version with provenance and processing settings.
 3. Long-running tasks are asynchronous.
 4. Do not claim a feature is complete until automated tests and a real audio fixture pass.
-5. Preserve continuous pitch estimates; do not quantize Arabic singing to 12-TET by default.
+5. Preserve continuous pitch estimates and quarter-tone intervals; do not quantize Arabic singing to 12-TET by default.
 6. Maqam classification must expose confidence and uncertainty.
 7. Never expose host filesystem paths or arbitrary shell execution to users.
 
