@@ -35,7 +35,7 @@
 - [x] Pitch visualization in the web studio.
 - [x] Exploratory quarter-tone frame-ratio descriptor (not a maqam classifier).
 - [x] Exploratory glide and vibrato descriptors with synthetic signal tests.
-- [ ] Evaluate glide/vibrato descriptors on expert-annotated Arabic vocals.
+- [ ] Evaluate phrase, glide and vibrato descriptors on expert-annotated Arabic vocals.
 - [ ] Maqam model with confidence, uncertainty and expert-reviewed dataset.
 - [ ] Vocal/reference alignment and singing-specific evaluation.
 
