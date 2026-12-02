@@ -3,6 +3,7 @@ from pathlib import Path
 
 import redis
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -132,6 +133,27 @@ def list_assets(project_id: str, db: Session = Depends(get_db)):
     if not db.get(Project, project_id):
         raise HTTPException(404, "Project not found")
     return db.query(Asset).filter_by(project_id=project_id).order_by(Asset.created_at.desc()).all()
+
+
+@app.get(
+    "/v1/projects/{project_id}/assets/{asset_id}/content",
+    dependencies=[Depends(require_api_key)],
+)
+def get_asset_content(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    """Serve an uploaded asset only after project/asset ownership is matched."""
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    storage_root = Path(settings.storage_dir).resolve()
+    target = (storage_root / project_id / asset.stored_name).resolve()
+    if target.parent != (storage_root / project_id).resolve() or not target.is_file():
+        raise HTTPException(404, "Stored audio asset is unavailable")
+    return FileResponse(
+        target,
+        media_type=asset.content_type,
+        filename=asset.filename,
+        content_disposition_type="inline",
+    )
 
 
 @app.post(
