@@ -65,3 +65,8 @@ The CPU analyzer keeps F0 estimates continuous and reports an exploratory `quart
 
 
 The compact contour is intended for waveform/pitch-lane visualization and later vocal inspection. Its timestamps are relative to the analyzed audio segment; values are Hz and are not rounded to note names. The 600-point cap bounds API payload size while retaining the analyzed segment's first and last sample positions. The voiced-frame ratio is a tracking-coverage indicator, not a vocal-quality score.
+
+
+### Exploratory vocal ornament descriptors
+
+The analysis contract also exposes a sustained-direction glide-frame ratio and an exploratory vibrato rate/extent estimate. Glide runs require sustained directional motion so individual vibrato half-cycles are less likely to be counted as glides. Vibrato is estimated from the strongest contiguous voiced segment after linear-trend removal, using a 3–9 Hz spectral peak. Short, irregular or interrupted contours may return null. These metrics are aids for inspection only and require evaluation against expert-annotated Arabic vocal recordings before they can support automated editing.
