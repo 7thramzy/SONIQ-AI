@@ -1,0 +1,83 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-soniq}
+      POSTGRES_USER: ${POSTGRES_USER:-soniq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    volumes: [soniq_postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soniq} -d ${POSTGRES_DB:-soniq}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes']
+    volumes: [soniq_redis:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build: {context: ., dockerfile: services/api/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+      API_KEY: ${API_KEY:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
+      MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}
+      SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
+      SEPARATION_MODEL_DIR: /models
+    ports: ['8000:8000']
+    volumes: [soniq_audio:/data, soniq_models:/models]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  worker:
+    build: {context: ., dockerfile: services/worker/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+      MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}
+    volumes: [soniq_audio:/data]
+    depends_on: [api, redis, postgres]
+  separation-worker:
+    profiles: [separation]
+    build: {context: ., dockerfile: services/separation-worker/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+      SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
+      SEPARATION_MODEL_DIR: /models
+    volumes: [soniq_audio:/data, soniq_models:/models]
+    depends_on: [api, redis, postgres]
+  mcp:
+    build: ./services/mcp
+    environment:
+      SONIQ_API_URL: http://api:8000
+      SONIQ_MCP_TOKEN: ${API_KEY:-}
+      MCP_TRANSPORT: streamable-http
+    ports: ['8001:8000']
+    depends_on: [api]
+  web:
+    build: ./apps/web
+    environment:
+      NEXT_PUBLIC_SONIQ_API_URL: http://localhost:8000
+    ports: ['3000:3000']
+    depends_on: [api]
+volumes:
+  soniq_postgres:
+  soniq_redis:
+  soniq_audio:
+  soniq_models:

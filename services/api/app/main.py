@@ -1,0 +1,293 @@
+import uuid
+from pathlib import Path
+
+import redis
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from .audio_validation import AudioValidationError, inspect_audio
+from .config import settings
+from .db import Base, engine, get_db
+from .models import Asset, Job, Project
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
+from .security import require_api_key
+from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
+
+Base.metadata.create_all(bind=engine)
+Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(
+    title="SONIQ AI API",
+    version="0.4.0",
+    description="Arabic-first cloud audio engineering backend",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+@app.get("/health")
+def health():
+    """Liveness probe: confirms the API process is serving requests."""
+    return {"status": "ok", "service": "soniq-api"}
+
+
+@app.get("/ready")
+def readiness(db: Session = Depends(get_db)):
+    """Readiness probe: verifies database and Redis connectivity."""
+    try:
+        db.execute(text("SELECT 1"))
+        redis_client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2)
+        redis_client.ping()
+        redis_client.close()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="A required backend dependency is unavailable") from exc
+    return {"status": "ready", "checks": {"database": "ok", "redis": "ok"}}
+
+
+@app.post("/v1/projects", response_model=ProjectOut, dependencies=[Depends(require_api_key)])
+def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    project = Project(name=payload.name.strip())
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+@app.get("/v1/projects", response_model=list[ProjectOut], dependencies=[Depends(require_api_key)])
+def list_projects(db: Session = Depends(get_db)):
+    return db.query(Project).order_by(Project.created_at.desc()).all()
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets",
+    response_model=AssetOut,
+    dependencies=[Depends(require_api_key)],
+)
+async def upload_asset(
+    project_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)
+):
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
+        raise HTTPException(415, "Unsupported audio extension")
+
+    if settings.max_upload_mb <= 0 or settings.max_audio_duration_seconds <= 0:
+        raise HTTPException(500, "Upload limits are not configured correctly")
+
+    folder = Path(settings.storage_dir) / project_id
+    folder.mkdir(parents=True, exist_ok=True)
+    stored = str(uuid.uuid4()) + suffix
+    target = folder / stored
+    size = 0
+    try:
+        with target.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > settings.max_upload_mb * 1024 * 1024:
+                    raise HTTPException(413, "Upload exceeds configured size limit")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "Uploaded file is empty")
+        try:
+            inspect_audio(target, settings.max_audio_duration_seconds)
+        except AudioValidationError as exc:
+            message = str(exc)
+            status_code = 413 if "exceeds configured duration limit" in message else 415
+            raise HTTPException(status_code, message) from exc
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
+    asset = Asset(
+        project_id=project_id,
+        filename=Path(file.filename or stored).name[:255],
+        stored_name=stored,
+        content_type=file.content_type or "application/octet-stream",
+        size_bytes=size,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+@app.get(
+    "/v1/projects/{project_id}/assets",
+    response_model=list[AssetOut],
+    dependencies=[Depends(require_api_key)],
+)
+def list_assets(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    return db.query(Asset).filter_by(project_id=project_id).order_by(Asset.created_at.desc()).all()
+
+
+@app.get(
+    "/v1/projects/{project_id}/assets/{asset_id}/content",
+    dependencies=[Depends(require_api_key)],
+)
+def get_asset_content(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    """Serve an asset only when its resolved path remains inside its project folder."""
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    project_root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+    target = (project_root / asset.stored_name).resolve()
+    if project_root not in target.parents or not target.is_file():
+        raise HTTPException(404, "Stored audio asset is unavailable")
+    return FileResponse(
+        target,
+        media_type=asset.content_type,
+        filename=asset.filename,
+        content_disposition_type="inline",
+    )
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/{asset_id}/analyze",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_analysis(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    job = Job(project_id=project_id, asset_id=asset_id, kind="audio_analysis", status="queued")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        analyze_asset.delay(job.id)
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Audio worker queue unavailable") from exc
+    return job
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/{asset_id}/process",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_processing(
+    project_id: str,
+    asset_id: str,
+    payload: AudioProcessRequest,
+    db: Session = Depends(get_db),
+):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    job = Job(
+        project_id=project_id,
+        asset_id=asset_id,
+        kind="audio_processing",
+        status="queued",
+        result_json=payload.model_dump_json(),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        process_asset.delay(job.id)
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Processing queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Audio processing queue unavailable") from exc
+    return job
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/{asset_id}/separate",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_separation(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    job = Job(project_id=project_id, asset_id=asset_id, kind="source_separation", status="queued")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        separate_asset.apply_async(args=[job.id], queue="separation")
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Separation queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Separation worker queue unavailable") from exc
+    return job
+
+
+
+@app.post(
+    "/v1/projects/{project_id}/mixdowns",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_mixdown(project_id: str, payload: AudioMixRequest, db: Session = Depends(get_db)):
+    source = db.query(Asset).filter_by(
+        id=payload.source_asset_id, project_id=project_id
+    ).first()
+    if not source:
+        raise HTTPException(404, "Source asset not found in project")
+    stem_ids = [stem.asset_id for stem in payload.stems]
+    found = db.query(Asset).filter(
+        Asset.project_id == project_id, Asset.id.in_(stem_ids)
+    ).all()
+    if len(found) != len(stem_ids):
+        raise HTTPException(404, "One or more stem assets were not found in project")
+    job = Job(
+        project_id=project_id,
+        asset_id=source.id,
+        kind="audio_mixdown",
+        status="queued",
+        result_json=payload.model_dump_json(),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        mixdown_assets.delay(job.id)
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Mixdown queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Mixdown worker queue unavailable") from exc
+    return job
+
+
+@app.get(
+    "/v1/projects/{project_id}/jobs",
+    response_model=list[JobOut],
+    dependencies=[Depends(require_api_key)],
+)
+def list_project_jobs(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    return db.query(Job).filter_by(project_id=project_id).order_by(Job.created_at.desc()).limit(100).all()
+
+
+@app.get("/v1/jobs/{job_id}", response_model=JobOut, dependencies=[Depends(require_api_key)])
+def get_job(job_id: str, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return job
