@@ -42,3 +42,12 @@
 .stem-toggle{padding:8px 13px;font-size:13px;background:#263451;color:#e9e7ff;border:1px solid #465779}
 .stem-toggle.active{background:#6d5bd0;color:white}
 @media(max-width:560px){.stem-gain{grid-template-columns:1fr 2fr 42px}}
+
+
+.mixdown-actions{display:grid;gap:12px;margin-top:18px;padding:16px;border:1px solid #465779;border-radius:14px;background:#111b30}
+.mixdown-actions .btn{justify-self:start}
+.mixdown-actions audio{display:block;width:100%;margin:10px 0}
+.job-history{margin-top:20px;padding-top:16px;border-top:1px solid #344463}
+.job-history ol{display:grid;gap:9px;padding-inline-start:22px}
+.job-history li{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#cbd5e1;font-size:13px}
+.job-history li .status{font-size:11px}
