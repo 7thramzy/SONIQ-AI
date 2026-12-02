@@ -4,13 +4,14 @@
 - [x] Monorepo, API, worker, MCP and RTL web skeleton.
 - [x] Docker Compose image build validation in CI.
 - [x] Python contract tests.
-- [ ] Runtime health checks and full Compose smoke test.
+- [ ] Runtime health checks and full Compose smoke test (a CI job now boots PostgreSQL, Redis, API and worker, then exercises upload → queued analysis → completed result; awaiting first green run).
 
 ## Phase 1 — Reusable engine and first analysis
 - [x] Stable reusable AudioAnalyzer protocol and result contract.
 - [x] First librosa CPU adapter.
 - [x] Worker invokes the shared audio-core package.
 - [x] Synthetic WAV fixture test for duration, channels and continuous F0.
+- [x] Synthetic quarter-tone analyzer fixture and invalid-configuration/short-audio guards.
 - [ ] Real Arabic vocal/reference fixture validation and calibration.
 - [ ] BPM/tempo and section-boundary evaluation on real material.
 - [ ] More robust loudness/true-peak and stereo analysis.

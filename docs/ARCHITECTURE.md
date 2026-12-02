@@ -100,3 +100,10 @@ The analysis contract includes up to 1,200 RMS envelope samples with matching ti
 ## Non-destructive stem mixdown
 
 `packages/audio_core/mixing.py` provides a reusable array-level mixer for mono/stereo stems. It applies bounded per-stem dB gain, duplicates mono to stereo when needed, zero-pads shorter files to the longest input and can apply an explicit peak ceiling. It never mutates input arrays. The API validates project membership and queues an asynchronous mixdown job; the worker requires a common sample rate, writes a new PCM-24 WAV under a job-specific directory and records source/stem/output IDs and the exact settings snapshot in job provenance. The original upload and separated stems are not overwritten. The MCP tool `mixdown_audio` exposes the same operation. The web studio sends its current gain/mute/solo choices, polls the job, previews the result and offers WAV download. Recent project jobs are available through the API and shown in the studio. This is synchronized offline summing of already-separated stem files, not a live synchronized multitrack player, editable reusable mix-plan library, or mastering chain.
+
+
+### Analysis coverage guard and runtime smoke
+
+The Librosa adapter rejects invalid sample-rate/pitch-window configuration and continues to reject clips shorter than 0.5 seconds. When voiced F0 coverage is below 35% (or unavailable), the result adds an explicit warning so consumers do not over-interpret pitch and ornament descriptors from sparse tracking. This warning is a guardrail, not a calibrated confidence score.
+
+CI now includes a Compose runtime smoke script that starts PostgreSQL, Redis, the API and the analysis worker, then creates a project, uploads a generated WAV fixture, queues analysis, polls the job and checks the serialized result. This verifies the service-to-worker path with synthetic material; it does not replace evaluation on consented, expert-annotated Arabic vocals.

@@ -19,6 +19,10 @@ class LibrosaAudioAnalyzer:
     name = "librosa-cpu-v1"
 
     def __init__(self, sample_rate: int = 22050, pitch_window_seconds: int = 45):
+        if sample_rate <= 0:
+            raise ValueError("sample_rate must be positive")
+        if pitch_window_seconds <= 0:
+            raise ValueError("pitch_window_seconds must be positive")
         self.sample_rate = sample_rate
         self.pitch_window_seconds = pitch_window_seconds
 
@@ -77,6 +81,10 @@ class LibrosaAudioAnalyzer:
         vocal_phrases = segment_voiced_phrases(full_f0_times, full_f0_hz)
         pitch_event_candidates = detect_pitch_event_candidates(full_f0_times, full_f0_hz)
         notes = ["Tempo and timbre features are estimates; review against the audio."]
+        if voiced_ratio is None or voiced_ratio < 0.35:
+            notes.append(
+                "F0 tracking coverage is low; interpret pitch and ornament descriptors cautiously."
+            )
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
         notes.append(
