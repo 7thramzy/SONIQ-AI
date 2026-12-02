@@ -5,6 +5,7 @@ import numpy as np
 import librosa
 
 from .base import AudioAnalysisResult
+from .waveform import compact_waveform_envelope
 from .pitch_metrics import (
     compact_f0_contour,
     estimate_pitch_ornaments,
@@ -36,6 +37,7 @@ class LibrosaAudioAnalyzer:
             raise ValueError("Audio is too short for reliable feature analysis (minimum 0.5 seconds)")
         hop = 512
         rms = librosa.feature.rms(y=mono, hop_length=hop)[0]
+        waveform_times, waveform_rms = compact_waveform_envelope(rms, sample_rate=sr, hop_length=hop)
         centroid = librosa.feature.spectral_centroid(y=mono, sr=sr, hop_length=hop)[0]
         rolloff = librosa.feature.spectral_rolloff(y=mono, sr=sr, hop_length=hop)[0]
         zcr = librosa.feature.zero_crossing_rate(mono, hop_length=hop)[0]
@@ -105,5 +107,7 @@ class LibrosaAudioAnalyzer:
             vibrato_extent_cents=vibrato_extent,
             vocal_phrases=vocal_phrases,
             pitch_event_candidates=pitch_event_candidates,
+            waveform_times_seconds=waveform_times,
+            waveform_rms=waveform_rms,
             notes=notes,
         )
