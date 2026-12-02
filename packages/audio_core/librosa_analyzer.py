@@ -5,7 +5,7 @@ import numpy as np
 import librosa
 
 from .base import AudioAnalysisResult
-from .pitch_metrics import compact_f0_contour, estimate_quarter_tone_frame_ratio
+from .pitch_metrics import (\n    compact_f0_contour,\n    estimate_pitch_ornaments,\n    estimate_quarter_tone_frame_ratio,\n)
 
 
 class LibrosaAudioAnalyzer:
@@ -59,7 +59,7 @@ class LibrosaAudioAnalyzer:
             hop_length=hop,
         )
 
-        notes = ["Tempo and timbre features are estimates; review against the audio."]
+        glide_ratio, vibrato_rate, vibrato_extent = estimate_pitch_ornaments(\n            contour_times, contour_hz\n        )\n        notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
         notes.append(
