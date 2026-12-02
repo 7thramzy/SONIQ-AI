@@ -70,3 +70,8 @@ The compact contour is intended for waveform/pitch-lane visualization and later 
 ### Exploratory vocal ornament descriptors
 
 The analysis contract also exposes a sustained-direction glide-frame ratio and an exploratory vibrato rate/extent estimate. Glide runs require sustained directional motion so individual vibrato half-cycles are less likely to be counted as glides. Vibrato is estimated from the strongest contiguous voiced segment after linear-trend removal, using a 3–9 Hz spectral peak. Short, irregular or interrupted contours may return null. These metrics are aids for inspection only and require evaluation against expert-annotated Arabic vocal recordings before they can support automated editing.
+
+
+### Voiced phrase segmentation
+
+The analysis result includes up to 100 voiced-phrase intervals derived from the full-resolution F0 track. Short tracker dropouts (default <=180 ms) are merged into a phrase; longer unvoiced gaps split phrases, and segments shorter than 250 ms are omitted. Each interval includes start/end/duration, median F0 and 10th/90th percentile F0. This is voiced-activity segmentation only: it does not identify syllables, words, breaths with certainty, or musical note boundaries. The UI presents these intervals for manual inspection.
