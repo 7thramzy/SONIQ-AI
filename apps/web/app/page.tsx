@@ -318,10 +318,10 @@ export default function Home() {
     {asset && audioUrl && <section className="panel audio-timeline">
       <h2>معاينة الصوت والمسار الزمني</h2>
       <p className="muted">استمع إلى الملف الأصلي وراجع مواضع المقاطع والمناطق النغمية بعد اكتمال التحليل. لا يتم تعديل الملف الأصلي.</p>
-      {processedAudioUrl ? <div className="ab-preview">
+      {processedAudioUrl || mixdownAudioUrl ? <div className="ab-preview">
         <div className="ab-switch" role="group" aria-label="اختيار إصدار المعاينة">
           <button type="button" className={previewVersion === 'original' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('original')}>A · الأصل</button>
-          <button type="button" className={previewVersion === 'processed' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('processed')}>B · المعالجة</button>
+          {processedAudioUrl && <button type="button" className={previewVersion === 'processed' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('processed')}>B · المعالجة</button>}
           {mixdownAudioUrl && <button type="button" className={previewVersion === 'mixdown' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('mixdown')}>C · المزيج</button>}
         </div>
         <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : previewVersion === 'processed' ? 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.' : 'تستمع الآن إلى ملف المزيج النهائي؛ المسارات الأصلية محفوظة.'}</p>
