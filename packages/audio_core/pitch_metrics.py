@@ -223,3 +223,92 @@ def segment_voiced_phrases(
             "voiced_frames": int(segment.size),
         })
     return phrases[:max_phrases]
+
+
+def detect_pitch_event_candidates(
+    times_seconds: np.ndarray | list[float],
+    f0_hz: np.ndarray | list[float | None],
+    *,
+    max_stable_slope_cents_per_second: float = 70.0,
+    min_event_seconds: float = 0.12,
+    smoothing_frames: int = 5,
+    max_events: int = 200,
+) -> list[dict[str, float | int]]:
+    """Return stable-pitch-region candidates without assigning note names.
+
+    A short median filter suppresses frame-level tracker jitter. Regions whose
+    smoothed pitch slope stays below the configured threshold are emitted as
+    candidates. Fast transitions and unvoiced gaps are deliberately excluded.
+    This is not polyphonic transcription or musical note/onset recognition.
+    """
+    if not np.isfinite(max_stable_slope_cents_per_second) or max_stable_slope_cents_per_second <= 0:
+        raise ValueError("stable slope threshold must be finite and positive")
+    if not np.isfinite(min_event_seconds) or min_event_seconds <= 0:
+        raise ValueError("min_event_seconds must be finite and positive")
+    if smoothing_frames < 1 or smoothing_frames % 2 == 0:
+        raise ValueError("smoothing_frames must be a positive odd integer")
+    if max_events <= 0:
+        raise ValueError("max_events must be positive")
+
+    times = np.asarray(times_seconds, dtype=float).reshape(-1)
+    values = np.asarray(f0_hz, dtype=float).reshape(-1)
+    if times.size != values.size:
+        raise ValueError("times_seconds and f0_hz must have equal lengths")
+    if times.size < 3:
+        return []
+    if not np.all(np.isfinite(times)) or np.any(times < 0) or np.any(np.diff(times) <= 0):
+        raise ValueError("timestamps must be finite, non-negative and strictly increasing")
+
+    dt = float(np.median(np.diff(times)))
+    if not np.allclose(np.diff(times), dt, rtol=0.03, atol=1e-6):
+        raise ValueError("pitch-event detection requires a uniformly sampled time axis")
+    valid = np.isfinite(values) & (values > 0)
+    cents = np.full(values.size, np.nan, dtype=float)
+    cents[valid] = 1200.0 * np.log2(values[valid] / 440.0)
+
+    half = smoothing_frames // 2
+    smoothed = np.full(cents.size, np.nan, dtype=float)
+    for i in range(cents.size):
+        left, right = max(0, i - half), min(cents.size, i + half + 1)
+        window = cents[left:right]
+        window = window[np.isfinite(window)]
+        if valid[i] and window.size:
+            smoothed[i] = float(np.median(window))
+
+    slope = np.full(cents.size, np.nan, dtype=float)
+    pair_valid = np.isfinite(smoothed[:-1]) & np.isfinite(smoothed[1:])
+    slope[:-1][pair_valid] = np.abs(np.diff(smoothed)[pair_valid]) / np.diff(times)[pair_valid]
+    stable = np.isfinite(smoothed) & (np.nan_to_num(slope, nan=np.inf) <= max_stable_slope_cents_per_second)
+
+    candidates: list[dict[str, float | int]] = []
+    index = 0
+    while index < stable.size:
+        if not stable[index]:
+            index += 1
+            continue
+        end = index + 1
+        while end < stable.size and stable[end]:
+            end += 1
+        start_time = float(times[index])
+        end_time = float(times[end - 1] + dt)
+        duration = end_time - start_time
+        if duration >= min_event_seconds:
+            segment = values[index:end]
+            segment = segment[np.isfinite(segment) & (segment > 0)]
+            segment_cents = smoothed[index:end]
+            segment_cents = segment_cents[np.isfinite(segment_cents)]
+            if segment.size and segment_cents.size:
+                candidates.append({
+                    "index": len(candidates) + 1,
+                    "start_seconds": start_time,
+                    "end_seconds": end_time,
+                    "duration_seconds": duration,
+                    "median_f0_hz": float(np.median(segment)),
+                    "pitch_spread_cents": float(np.percentile(segment_cents, 90) - np.percentile(segment_cents, 10)),
+                    "median_slope_cents_per_second": float(np.nanmedian(slope[index:end])),
+                    "frames": int(segment.size),
+                })
+        index = end
+        if len(candidates) >= max_events:
+            break
+    return candidates
