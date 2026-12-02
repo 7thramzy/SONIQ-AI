@@ -2,13 +2,13 @@
 
 ## Reusable component boundary
 
-packages/audio_core is the reusable engine layer. It defines a stable AudioAnalyzer protocol and serializable AudioAnalysisResult contract. Concrete adapters (currently LibrosaAudioAnalyzer) implement that contract. The engine has no dependency on FastAPI, MCP, Celery, Next.js or cloud storage.
+packages/audio_core is the reusable engine layer. It defines stable analysis and source-separation contracts with replaceable adapters. The engine has no dependency on FastAPI, MCP, Celery, Next.js or cloud storage.
 
 ```text
 Studio UI ─┐
-AI Agent ──┼──> FastAPI API ──> Redis jobs ──> Worker ──> packages/audio_core
-Batch jobs ┘          ▲              │                         │
-                      └──── job/result/status ◄────────────────┘
+AI Agent ──┼──> FastAPI API ──> Redis jobs ──> Worker(s) ──> packages/audio_core
+Batch jobs ┘          ▲              │                          │
+                      └──── job/result/status ◄─────────────────┘
              MCP Server ─┘
 ```
 
@@ -17,9 +17,19 @@ Batch jobs ┘          ▲              │                         │
 - Web: Next.js, TypeScript, RTL-first UI.
 - API: FastAPI project, asset and job endpoints.
 - MCP: orchestration tools over the API.
-- Workers: isolated CPU/GPU jobs.
-- Audio core: replaceable analysis/DSP adapters with stable input/output contracts.
-- Storage/queue: PostgreSQL metadata, shared audio volume for local development, Redis-backed Celery jobs. Production object storage is still pending.
+- Analysis worker: lightweight CPU analysis.
+- Separation worker: optional isolated CPU worker on its own Celery queue.
+- Audio core: replaceable analysis and separation adapters with stable input/output contracts.
+- Storage/queue: PostgreSQL metadata, shared audio volume for local development, Redis-backed Celery jobs, persistent model cache volume. Production object storage is still pending.
+
+## Reusable audio components
+
+- `AudioAnalyzer` contract: duration, signal, tempo and continuous pitch features.
+- `SourceSeparator` contract: accepts an input asset and returns generated stem artifact paths.
+- `LibrosaAudioAnalyzer`: first CPU analysis adapter.
+- `AudioSeparatorAdapter`: optional adapter around the audio-separator Python package. The heavy dependency runs only in the isolated separation worker, not in the API or MCP process.
+
+Separation requests are queued on the dedicated `separation` queue. The opt-in Compose profile is started with `docker compose --profile separation up --build`. The first run may download model weights into a persistent volume. Generated stems are registered as new project assets and linked to the originating job.
 
 ## Core invariants
 
@@ -30,14 +40,19 @@ Batch jobs ┘          ▲              │                         │
 5. Preserve continuous pitch estimates and quarter-tone intervals; do not quantize Arabic singing to 12-TET by default.
 6. Maqam classification must expose confidence and uncertainty.
 7. Never expose host filesystem paths or arbitrary shell execution to users.
+8. Model outputs are estimates; provide review before using stems in a final mix.
 
-## Current audio-core adapter
+## Current analysis adapter
 
-LibrosaAudioAnalyzer currently extracts duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, rolloff, zero-crossing rate and a bounded continuous F0 estimate. The F0 segment is limited to 45 seconds to keep CPU jobs predictable. Tempo/confidence are heuristics. No maqam identification, separation, singing alignment, mixing or mastering is claimed.
+`LibrosaAudioAnalyzer` extracts duration, sample rate, channels, estimated tempo, RMS, peak, spectral centroid, rolloff, zero-crossing rate and a bounded continuous F0 estimate. The F0 segment is limited to 45 seconds to keep CPU jobs predictable. Tempo/confidence are heuristics. No maqam identification or singing alignment is claimed.
+
+## Current separation adapter
+
+`AudioSeparatorAdapter` uses an allow-listed model name, a dedicated persistent model cache, per-job output directories and output-path validation. It is CPU-capable but resource-intensive; concurrency is intentionally one worker job. Model weights have separate terms from the package code and must be reviewed independently. Arabic vocal preservation and artifact quality still need evaluation with representative, user-authorized recordings.
 
 ## MCP contract
 
-MCP exposes project/asset/job operations and dispatches jobs through FastAPI. The API/worker executes the reusable engine. Planned tools include analysis, reference analysis, separation, vocal alignment, mix-plan generation, effect application, rendering, mastering, version comparison and export. Tools are added only when their underlying operation exists and is tested.
+MCP exposes project/asset/job operations and dispatches analysis/separation jobs through FastAPI. The API/worker executes the reusable engine. Planned tools include vocal alignment, mix-plan generation, effect application, rendering, mastering, version comparison and export. Tools are added only when their underlying operation exists and is tested.
 
 ## Security boundary
 
