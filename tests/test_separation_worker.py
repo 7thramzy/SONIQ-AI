@@ -23,10 +23,6 @@ def test_separate_asset_registers_stem_asset_ids(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks, "SessionLocal", factory)
     monkeypatch.setattr(tasks.settings, "storage_dir", str(storage))
 
-    output_path = project_dir / "separated" / "job-placeholder" / "vocals.wav"
-    output_path.parent.mkdir(parents=True)
-    output_path.write_bytes(b"stem fixture")
-
     class FakeSeparator:
         def separate(self, input_path, output_dir, model, model_dir):
             destination = project_dir / "separated"
