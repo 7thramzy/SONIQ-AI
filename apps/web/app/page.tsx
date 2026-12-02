@@ -13,6 +13,7 @@ type AnalysisFeatures = {
   glide_frame_ratio?: number | null;
   vibrato_rate_hz?: number | null;
   vibrato_extent_cents?: number | null;
+  vocal_phrases?: { index: number; start_seconds: number; end_seconds: number; duration_seconds: number; median_f0_hz: number; min_f0_hz: number; max_f0_hz: number; voiced_frames: number }[];
   f0_min_hz?: number | null;
   f0_max_hz?: number | null;
   f0_median_hz?: number | null;
@@ -136,6 +137,16 @@ export default function Home() {
           <span>مؤشر الانزلاق: {analysis.glide_frame_ratio != null ? (analysis.glide_frame_ratio * 100).toFixed(1) + '%' : '—'}</span>
           <span>سرعة الاهتزاز: {analysis.vibrato_rate_hz != null ? analysis.vibrato_rate_hz.toFixed(1) + ' Hz' : '—'}</span>
           <span>مدى الاهتزاز: {analysis.vibrato_extent_cents != null ? analysis.vibrato_extent_cents.toFixed(1) + ' cents' : '—'}</span>
+        </div>
+        <div className="phrases">
+          <h3>مقاطع الأداء الصوتي</h3>
+          <p className="muted">تقسيم أولي بحسب استمرارية الصوت المكتشف؛ لا يمثل كلمات أو مقاطع لغوية.</p>
+          {analysis.vocal_phrases?.length ? <ol>{analysis.vocal_phrases.map(phrase => <li key={phrase.index}>
+            <strong>المقطع {phrase.index}</strong>
+            <span>{phrase.start_seconds.toFixed(2)}s – {phrase.end_seconds.toFixed(2)}s</span>
+            <span>{phrase.duration_seconds.toFixed(2)}s</span>
+            <span>F0 الوسيط {phrase.median_f0_hz.toFixed(1)} Hz</span>
+          </li>)}</ol> : <p className="muted">لم يتم اكتشاف مقاطع صوتية مستمرة كافية.</p>}
         </div>
         <p className="muted">هذه مؤشرات استكشافية وليست تشخيصًا للمقام أو حكمًا على جودة الأداء.</p>
       </section>}{job.result_json && <details><summary>عرض بيانات التحليل الخام</summary><pre className="result">{JSON.stringify(JSON.parse(job.result_json), null, 2)}</pre></details>}{job.error && <p className="error">{job.error}</p>}</div>}
