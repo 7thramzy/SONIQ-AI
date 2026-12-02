@@ -1,0 +1,42 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+# Audio and model artifacts
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.pt
+*.pth
+*.onnx
+*.ckpt
+models/
+uploads/
+renders/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
