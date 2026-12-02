@@ -4,7 +4,7 @@ import { useState } from 'react';
 const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || 'http://localhost:8000';
 type Project = { id: string; name: string };
 type Asset = { id: string; filename: string; size_bytes: number };
-type Job = { id: string; status: string; result_json?: string | null; error?: string | null };
+type Job = { id: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
 type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
 type MixResult = { output_asset_id?: string; output_filename?: string; stem_asset_ids?: string[]; duration_seconds?: number; format?: string };
 type AnalysisFeatures = {
@@ -430,7 +430,7 @@ export default function Home() {
       </div>}
       {projectJobs.length > 0 && <div className="job-history">
         <h3>سجل عمليات المشروع</h3>
-        <ol>{projectJobs.map(item => <li key={item.id}><strong>{item.kind}</strong><span className="status">{item.status}</span><span>{new Date((item as Job & {created_at?: string}).created_at || Date.now()).toLocaleString('ar')}</span>{item.error && <span className="error">{item.error}</span>}</li>)}</ol>
+        <ol>{projectJobs.map(item => <li key={item.id}><strong>{item.kind}</strong><span className="status">{item.status}</span><span>{new Date(item.created_at || Date.now()).toLocaleString('ar')}</span>{item.error && <span className="error">{item.error}</span>}</li>)}</ol>
       </div>}
     </section>}
     {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
