@@ -5,6 +5,7 @@ const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || 'http://localhost:8000';
 type Project = { id: string; name: string };
 type Asset = { id: string; filename: string; size_bytes: number };
 type Job = { id: string; status: string; result_json?: string | null; error?: string | null };
+type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
 type AnalysisFeatures = {
   f0_contour_times_seconds?: number[];
   f0_contour_hz?: (number | null)[];
@@ -87,6 +88,11 @@ export default function Home() {
   const [asset, setAsset] = useState<Asset | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [processingJob, setProcessingJob] = useState<Job | null>(null);
+  const [separationJob, setSeparationJob] = useState<Job | null>(null);
+  const [stemAssets, setStemAssets] = useState<StemAsset[]>([]);
+  const [stemLevels, setStemLevels] = useState<Record<string, number>>({});
+  const [mutedStemIds, setMutedStemIds] = useState<string[]>([]);
+  const [soloStemId, setSoloStemId] = useState<string | null>(null);
   const [processedAudioUrl, setProcessedAudioUrl] = useState<string | null>(null);
   const [previewVersion, setPreviewVersion] = useState<'original' | 'processed'>('original');
   const [highpassHz, setHighpassHz] = useState('80');
@@ -147,6 +153,48 @@ export default function Home() {
           const next = await call('/v1/jobs/' + j.id);
           setJob(next);
           if (['completed', 'failed'].includes(next.status)) clearInterval(timer);
+        } catch (e) { clearInterval(timer); setError(String(e)); }
+      }, 2500);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function separateAudio() {
+    if (!project || !asset) return;
+    setBusy(true); setError('');
+    try {
+      const queued = await call('/v1/projects/' + project.id + '/assets/' + asset.id + '/separate', { method: 'POST' });
+      setSeparationJob(queued);
+      const timer = setInterval(async () => {
+        try {
+          const next = await call('/v1/jobs/' + queued.id);
+          setSeparationJob(next);
+          if (next.status === 'completed') {
+            clearInterval(timer);
+            const result = JSON.parse(next.result_json || '{}') as { stems?: { asset_id?: string; filename?: string; size_bytes?: number }[] };
+            const registered = (result.stems || []).filter(stem => stem.asset_id && stem.filename);
+            const headers = new Headers();
+            if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
+            const loaded = await Promise.all(registered.map(async stem => {
+              const response = await fetch(API + '/v1/projects/' + project.id + '/assets/' + stem.asset_id + '/content', { headers });
+              if (!response.ok) throw new Error('تعذّر تحميل المسار ' + stem.filename + ': ' + response.status);
+              return {
+                id: stem.asset_id as string,
+                filename: stem.filename as string,
+                size_bytes: stem.size_bytes || 0,
+                url: URL.createObjectURL(await response.blob()),
+              };
+            }));
+            setStemAssets(previous => {
+              previous.forEach(item => URL.revokeObjectURL(item.url));
+              return loaded;
+            });
+            setStemLevels(Object.fromEntries(loaded.map(stem => [stem.id, 1])));
+            setMutedStemIds([]);
+            setSoloStemId(null);
+          } else if (next.status === 'failed') {
+            clearInterval(timer);
+          }
         } catch (e) { clearInterval(timer); setError(String(e)); }
       }, 2500);
     } catch (e) { setError(String(e)); }
@@ -278,6 +326,32 @@ export default function Home() {
       {processingJob && <p className="muted">حالة المعالجة: <span className="status">{processingJob.status}</span></p>}
       {processingJob?.error && <p className="error">{processingJob.error}</p>}
       {processedAudioUrl && <div className="processed-preview"><h3>النسخة المعالجة جاهزة</h3><p className="muted">استخدم المقارنة A/B في مشغل المعاينة أعلى الصفحة للتبديل بين الأصل والنسخة الجديدة.</p><a className="download-link" href={processedAudioUrl} download="soniq-processed.wav">تنزيل النسخة المعالجة</a></div>}
+    </section>}
+    {asset && <section className="panel stem-panel">
+      <h2>٦. فصل المسارات وموازنتها</h2>
+      <p className="muted">أنشئ مسارات منفصلة عبر عامل الفصل الاختياري. بعد اكتمال المهمة يمكنك الاستماع لكل مسار وضبط مستوى معاينته أو كتمه أو عزله منفردًا. هذه معاينة Stem Mixer أولية؛ لا تصدّر Mixdown حتى الآن.</p>
+      <button className="btn" onClick={separateAudio} disabled={busy || !asset}>فصل الصوت إلى مسارات</button>
+      {separationJob && <p className="muted">حالة الفصل: <span className="status">{separationJob.status}</span></p>}
+      {separationJob?.error && <p className="error">{separationJob.error}</p>}
+      {stemAssets.length > 0 && <div className="stem-list">
+        {stemAssets.map(stem => {
+          const isMuted = mutedStemIds.includes(stem.id);
+          const isSoloedOut = soloStemId !== null && soloStemId !== stem.id;
+          const volume = isMuted || isSoloedOut ? 0 : (stemLevels[stem.id] ?? 1);
+          return <article className="stem-item" key={stem.id}>
+            <div className="stem-heading"><strong>{stem.filename}</strong><span>{(stem.size_bytes / 1024 / 1024).toFixed(2)} MB</span></div>
+            <audio controls preload="metadata" src={stem.url} ref={element => { if (element) element.volume = volume; }} />
+            <label className="stem-gain">مستوى المعاينة
+              <input type="range" min="0" max="1" step="0.01" value={stemLevels[stem.id] ?? 1} onChange={event => setStemLevels(previous => ({ ...previous, [stem.id]: Number(event.target.value) }))} />
+              <span>{Math.round((stemLevels[stem.id] ?? 1) * 100)}%</span>
+            </label>
+            <div className="stem-actions">
+              <button type="button" className={isMuted ? 'btn stem-toggle active' : 'btn stem-toggle'} onClick={() => setMutedStemIds(previous => isMuted ? previous.filter(id => id !== stem.id) : [...previous, stem.id])}>{isMuted ? 'إلغاء الكتم' : 'كتم'}</button>
+              <button type="button" className={soloStemId === stem.id ? 'btn stem-toggle active' : 'btn stem-toggle'} onClick={() => setSoloStemId(previous => previous === stem.id ? null : stem.id)}>{soloStemId === stem.id ? 'إلغاء العزل' : 'عزل المسار'}</button>
+            </div>
+          </article>;
+        })}
+      </div>}
     </section>}
     {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
   </main>;
