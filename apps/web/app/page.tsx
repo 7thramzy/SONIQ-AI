@@ -6,6 +6,7 @@ type Project = { id: string; name: string };
 type Asset = { id: string; filename: string; size_bytes: number };
 type Job = { id: string; status: string; result_json?: string | null; error?: string | null };
 type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
+type MixResult = { output_asset_id?: string; output_filename?: string; stem_asset_ids?: string[]; duration_seconds?: number; format?: string };
 type AnalysisFeatures = {
   f0_contour_times_seconds?: number[];
   f0_contour_hz?: (number | null)[];
@@ -89,12 +90,15 @@ export default function Home() {
   const [job, setJob] = useState<Job | null>(null);
   const [processingJob, setProcessingJob] = useState<Job | null>(null);
   const [separationJob, setSeparationJob] = useState<Job | null>(null);
+  const [mixdownJob, setMixdownJob] = useState<Job | null>(null);
+  const [projectJobs, setProjectJobs] = useState<Job[]>([]);
+  const [mixdownAudioUrl, setMixdownAudioUrl] = useState<string | null>(null);
   const [stemAssets, setStemAssets] = useState<StemAsset[]>([]);
   const [stemLevels, setStemLevels] = useState<Record<string, number>>({});
   const [mutedStemIds, setMutedStemIds] = useState<string[]>([]);
   const [soloStemId, setSoloStemId] = useState<string | null>(null);
   const [processedAudioUrl, setProcessedAudioUrl] = useState<string | null>(null);
-  const [previewVersion, setPreviewVersion] = useState<'original' | 'processed'>('original');
+  const [previewVersion, setPreviewVersion] = useState<'original' | 'processed' | 'mixdown'>('original');
   const [highpassHz, setHighpassHz] = useState('80');
   const [thresholdDb, setThresholdDb] = useState('-18');
   const [compressorRatio, setCompressorRatio] = useState('2.5');
@@ -115,11 +119,20 @@ export default function Home() {
     return response.json();
   }
 
+  async function refreshProjectJobs() {
+    if (!project) return;
+    try {
+      const items = await call('/v1/projects/' + project.id + '/jobs');
+      setProjectJobs(items);
+    } catch (e) { setError(String(e)); }
+  }
+
   async function createProject() {
     setBusy(true); setError('');
     try {
       const p = await call('/v1/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
       setProject(p);
+      setProjectJobs([]);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -130,7 +143,9 @@ export default function Home() {
     try {
       const data = new FormData(); data.append('file', file);
       const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
-      setAsset(a); setJob(null); setProcessingJob(null); setSeparationJob(null);
+      setAsset(a); setJob(null); setProcessingJob(null); setSeparationJob(null); setMixdownJob(null);
+      setMixdownAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return null; });
+      setProjectJobs([]);
       stemAssets.forEach(item => URL.revokeObjectURL(item.url));
       setStemAssets([]);
       setStemLevels({});
@@ -195,11 +210,60 @@ export default function Home() {
             setStemLevels(Object.fromEntries(loaded.map(stem => [stem.id, 1])));
             setMutedStemIds([]);
             setSoloStemId(null);
+            void refreshProjectJobs();
           } else if (next.status === 'failed') {
             clearInterval(timer);
           }
         } catch (e) { clearInterval(timer); setError(String(e)); }
       }, 2500);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function createMixdown() {
+    if (!project || !asset || stemAssets.length < 2) return;
+    const stems = stemAssets.map(stem => {
+      const level = stemLevels[stem.id] ?? 1;
+      const isMuted = mutedStemIds.includes(stem.id) || (soloStemId !== null && soloStemId !== stem.id) || level <= 0;
+      return {
+        asset_id: stem.id,
+        gain_db: level > 0 ? Math.max(-60, Math.min(12, 20 * Math.log10(level))) : 0,
+        muted: isMuted,
+      };
+    });
+    if (stems.every(stem => stem.muted)) {
+      setError('يجب إبقاء مسار واحد على الأقل مسموعًا قبل إنشاء المزيج.');
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      const queued = await call('/v1/projects/' + project.id + '/mixdowns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_asset_id: asset.id, stems, peak_target_dbfs: -1 }),
+      });
+      setMixdownJob(queued);
+      const timer = setInterval(async () => {
+        try {
+          const next = await call('/v1/jobs/' + queued.id);
+          setMixdownJob(next);
+          if (next.status === 'completed') {
+            clearInterval(timer);
+            const result = JSON.parse(next.result_json || '{}') as MixResult;
+            if (!result.output_asset_id) throw new Error('اكتملت مهمة المزج دون معرّف ملف الناتج.');
+            const headers = new Headers();
+            if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
+            const response = await fetch(API + '/v1/projects/' + project.id + '/assets/' + result.output_asset_id + '/content', { headers });
+            if (!response.ok) throw new Error('تعذّر تحميل ملف المزيج: ' + response.status);
+            const nextUrl = URL.createObjectURL(await response.blob());
+            setMixdownAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return nextUrl; });
+            setPreviewVersion('mixdown');
+            void refreshProjectJobs();
+          } else if (next.status === 'failed') {
+            clearInterval(timer);
+          }
+        } catch (e) { clearInterval(timer); setError(String(e)); }
+      }, 2000);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -235,6 +299,7 @@ export default function Home() {
             const nextUrl = URL.createObjectURL(await response.blob());
             setProcessedAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return nextUrl; });
             setPreviewVersion('processed');
+            void refreshProjectJobs();
           } else if (next.status === 'failed') {
             clearInterval(timer);
           }
@@ -257,9 +322,10 @@ export default function Home() {
         <div className="ab-switch" role="group" aria-label="اختيار إصدار المعاينة">
           <button type="button" className={previewVersion === 'original' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('original')}>A · الأصل</button>
           <button type="button" className={previewVersion === 'processed' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('processed')}>B · المعالجة</button>
+          {mixdownAudioUrl && <button type="button" className={previewVersion === 'mixdown' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('mixdown')}>C · المزيج</button>}
         </div>
-        <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.'}</p>
-        <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? audioUrl : processedAudioUrl} />
+        <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : previewVersion === 'processed' ? 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.' : 'تستمع الآن إلى ملف المزيج النهائي؛ المسارات الأصلية محفوظة.'}</p>
+        <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? audioUrl : previewVersion === 'processed' ? processedAudioUrl : mixdownAudioUrl} />
       </div> : <audio controls preload="metadata" src={audioUrl} />}
       {analysis && <div className="waveform-preview">
         <h3>الموجة الصوتية</h3>
@@ -354,6 +420,17 @@ export default function Home() {
             </div>
           </article>;
         })}
+      </div>}
+      {stemAssets.length >= 2 && <div className="mixdown-actions">
+        <button className="btn" onClick={createMixdown} disabled={busy || stemAssets.length < 2 || stemAssets.every(stem => mutedStemIds.includes(stem.id) || (soloStemId !== null && soloStemId !== stem.id) || (stemLevels[stem.id] ?? 1) <= 0)}>إنشاء المزيج النهائي WAV</button>
+        <p className="muted">سيتم تطبيق مستويات المسارات والكتم والعزل الحالية، ثم إنشاء ملف WAV جديد مع سقف ذروة −1 dBFS. هذا مزيج جمع مسارات وليس ماسترنغ نهائيًا.</p>
+        {mixdownJob && <p className="muted">حالة المزج: <span className="status">{mixdownJob.status}</span></p>}
+        {mixdownJob?.error && <p className="error">{mixdownJob.error}</p>}
+        {mixdownAudioUrl && <div className="processed-preview"><h3>المزيج جاهز</h3><audio controls preload="metadata" src={mixdownAudioUrl} /><a className="download-link" href={mixdownAudioUrl} download="soniq-mixdown.wav">تنزيل المزيج WAV</a></div>}
+      </div>}
+      {projectJobs.length > 0 && <div className="job-history">
+        <h3>سجل عمليات المشروع</h3>
+        <ol>{projectJobs.map(item => <li key={item.id}><strong>{item.kind}</strong><span className="status">{item.status}</span><span>{new Date((item as Job & {created_at?: string}).created_at || Date.now()).toLocaleString('ar')}</span>{item.error && <span className="error">{item.error}</span>}</li>)}</ol>
       </div>}
     </section>}
     {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
