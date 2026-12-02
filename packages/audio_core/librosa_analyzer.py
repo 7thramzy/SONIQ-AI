@@ -10,6 +10,7 @@ from .pitch_metrics import (
     estimate_pitch_ornaments,
     estimate_quarter_tone_frame_ratio,
     segment_voiced_phrases,
+    detect_pitch_event_candidates,
 )
 
 
@@ -72,6 +73,7 @@ class LibrosaAudioAnalyzer:
             full_f0_times, full_f0_hz
         )
         vocal_phrases = segment_voiced_phrases(full_f0_times, full_f0_hz)
+        pitch_event_candidates = detect_pitch_event_candidates(full_f0_times, full_f0_hz)
         notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
@@ -102,5 +104,6 @@ class LibrosaAudioAnalyzer:
             vibrato_rate_hz=vibrato_rate,
             vibrato_extent_cents=vibrato_extent,
             vocal_phrases=vocal_phrases,
+            pitch_event_candidates=pitch_event_candidates,
             notes=notes,
         )
