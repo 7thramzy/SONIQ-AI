@@ -1,5 +1,6 @@
 import json
 import subprocess
+import shutil
 import uuid
 from pathlib import Path
 
@@ -300,6 +301,8 @@ def mixdown_assets(job_id: str):
 def separate_asset(job_id: str):
     db: Session = SessionLocal()
     job = None
+    output_dir: Path | None = None
+    project_root: Path | None = None
     try:
         job = db.get(Job, job_id)
         if not job:
@@ -321,6 +324,12 @@ def separate_asset(job_id: str):
         stems = []
         for output in result.output_files:
             output_path = Path(output).resolve()
+            if (
+                output_path.parent != output_dir
+                or not output_path.is_file()
+                or output_path.stat().st_size == 0
+            ):
+                raise ValueError("Separator returned an invalid output artifact")
             relative = output_path.relative_to(project_root)
             stem_asset = Asset(
                 project_id=asset.project_id,
@@ -330,13 +339,15 @@ def separate_asset(job_id: str):
                 size_bytes=output_path.stat().st_size,
             )
             db.add(stem_asset)
-            db.flush()  # Capture the durable asset ID for the studio's stem mixer.
+            db.flush()
             stems.append({
                 'asset_id': stem_asset.id,
                 'filename': stem_asset.filename,
                 'stored_name': stem_asset.stored_name,
                 'size_bytes': stem_asset.size_bytes,
             })
+        if not stems:
+            raise ValueError("Separator produced no output stems")
         payload = {
             'engine': result.engine,
             'model': result.model,
@@ -349,10 +360,16 @@ def separate_asset(job_id: str):
         db.commit()
         return payload
     except Exception as exc:
+        db.rollback()
+        if output_dir is not None and project_root is not None and project_root in output_dir.parents:
+            if output_dir.exists() and not output_dir.is_symlink():
+                shutil.rmtree(output_dir, ignore_errors=True)
         if job:
-            job.status = 'failed'
-            job.error = str(exc)[:1000]
-            db.commit()
+            job = db.get(Job, job_id)
+            if job:
+                job.status = 'failed'
+                job.error = str(exc)[:1000]
+                db.commit()
         raise
     finally:
         db.close()

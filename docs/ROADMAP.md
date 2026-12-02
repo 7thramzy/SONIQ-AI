@@ -4,7 +4,7 @@
 - [x] Monorepo, API, worker, MCP and RTL web skeleton.
 - [x] Docker Compose image build validation in CI.
 - [x] Python contract tests.
-- [ ] Runtime health checks and full Compose smoke test (a CI job now boots PostgreSQL, Redis, API and worker, then exercises upload → queued analysis → completed result; awaiting first green run).
+- [x] Runtime health checks and full Compose smoke test (upload → queued analysis → completed result passed on the previous CI head).
 
 ## Phase 1 — Reusable engine and first analysis
 - [x] Stable reusable AudioAnalyzer protocol and result contract.
@@ -21,15 +21,18 @@
 - [x] Isolated Celery separation queue and opt-in CPU worker profile.
 - [x] API and MCP job dispatch for source separation.
 - [x] Register generated stems as project assets with job provenance.
-- [ ] Build and execute separation worker image in CI (large model dependencies).
-- [ ] End-to-end separation on a real user-authorized audio fixture.
+- [x] Build isolated separation worker image in CI (dedicated image-build job passed on PR #3 HEAD).
+- [ ] End-to-end inference on a real user-authorized audio fixture.
 - [ ] Evaluate bleed, artifacts, Arabic vocal preservation and model alternatives.
 
 ## Phase 3 — Secure project and asset workflow
 - [ ] Per-user authentication and project ownership.
 - [ ] Private object storage and signed upload/download URLs.
-- [ ] File-signature validation, malware scanning and quotas.
-- [ ] Job cancellation, retry policy, idempotency and audit log.
+- [x] Shared API-key authentication fails closed when the secret is missing and rejects malformed/invalid bearer credentials.
+- [x] Local API, MCP and web ports bind to loopback by default.
+- [x] Documented secret setup, upload validation, path checks and remaining production security gates.
+- [ ] Malware scanning, per-user quotas, rate limiting and audit log.
+- [ ] Job cancellation, retry policy and idempotency.
 
 ## Phase 4 — Arabic-aware audio intelligence
 - [x] Bounded continuous F0 contour and voiced-frame ratio in the analysis contract.
