@@ -325,7 +325,7 @@ export default function Home() {
           {mixdownAudioUrl && <button type="button" className={previewVersion === 'mixdown' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('mixdown')}>C · المزيج</button>}
         </div>
         <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : previewVersion === 'processed' ? 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.' : 'تستمع الآن إلى ملف المزيج النهائي؛ المسارات الأصلية محفوظة.'}</p>
-        <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? audioUrl : previewVersion === 'processed' ? processedAudioUrl : mixdownAudioUrl} />
+        <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? (audioUrl || undefined) : previewVersion === 'processed' ? (processedAudioUrl || audioUrl || undefined) : (mixdownAudioUrl || audioUrl || undefined)} />
       </div> : <audio controls preload="metadata" src={audioUrl} />}
       {analysis && <div className="waveform-preview">
         <h3>الموجة الصوتية</h3>
