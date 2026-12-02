@@ -4,7 +4,7 @@
 
 SONIQ AI is designed to analyze and process user-provided audio, with special attention to Arabic singing, maqamat, quarter tones, melisma, zaffat, and sheilat.
 
-> Current status: foundation, CPU analysis adapter and an opt-in source-separation worker workflow. This is not yet a complete mixing/mastering studio or production deployment.
+ > Current status: foundation, CPU analysis adapter, asynchronous non-destructive DSP render jobs and an opt-in source-separation worker workflow. This is not yet a complete mixing/mastering studio or production deployment.
 
 ## Reusable architecture
 
@@ -27,7 +27,7 @@ The studio can fetch an uploaded original through the authenticated asset-conten
 
 ## Processing engine foundation
 
-A reusable non-destructive DSP starter component is available in `packages/audio_core/processing.py` (high-pass filter, compressor, makeup gain and optional peak normalization). It currently operates on decoded arrays and is not yet exposed as a user-facing render job or versioned export workflow.
+A reusable non-destructive DSP starter component is available in `packages/audio_core/processing.py` (high-pass filter, compressor, makeup gain and optional peak normalization). The API and MCP expose bounded settings through asynchronous render jobs. Each completed job writes a new PCM-24 WAV asset under a job-specific version directory and records the source asset, output asset and settings in job provenance; the uploaded original is never overwritten. The RTL interface exposes these controls and an in-browser preview/download of the rendered copy. This is a basic cleanup chain, not a production mastering engine; real Arabic-vocal evaluation and richer effects remain outstanding.
 
 ## Source separation
 
@@ -41,6 +41,6 @@ The separation worker uses CPU mode and caches downloaded model files in the per
 
 ## Not implemented yet
 
-Maqam recognition, singing alignment, effects, mixing, mastering, reference matching, versioned renders, export, multi-user authentication and production-grade private storage remain future work.
+Maqam recognition, singing alignment, richer effects, mixing, mastering, reference matching, robust version comparison, multi-user authentication and production-grade private storage remain future work.
 
 See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
