@@ -86,6 +86,12 @@ export default function Home() {
   const [project, setProject] = useState<Project | null>(null);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [processingJob, setProcessingJob] = useState<Job | null>(null);
+  const [processedAudioUrl, setProcessedAudioUrl] = useState<string | null>(null);
+  const [highpassHz, setHighpassHz] = useState('80');
+  const [thresholdDb, setThresholdDb] = useState('-18');
+  const [compressorRatio, setCompressorRatio] = useState('2.5');
+  const [peakTargetDbfs, setPeakTargetDbfs] = useState('-1');
   const [file, setFile] = useState<File | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +123,8 @@ export default function Home() {
     try {
       const data = new FormData(); data.append('file', file);
       const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
-      setAsset(a); setJob(null);
+      setAsset(a); setJob(null); setProcessingJob(null);
+      setProcessedAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return null; });
       const headers = new Headers();
       if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
       const preview = await fetch(API + '/v1/projects/' + project.id + '/assets/' + a.id + '/content', { headers });
@@ -141,6 +148,45 @@ export default function Home() {
           if (['completed', 'failed'].includes(next.status)) clearInterval(timer);
         } catch (e) { clearInterval(timer); setError(String(e)); }
       }, 2500);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function processAudio() {
+    if (!project || !asset) return;
+    setBusy(true); setError('');
+    try {
+      const payload = {
+        highpass_hz: highpassHz.trim() ? Number(highpassHz) : null,
+        compressor_threshold_db: thresholdDb.trim() ? Number(thresholdDb) : null,
+        compressor_ratio: Number(compressorRatio),
+        peak_target_dbfs: peakTargetDbfs.trim() ? Number(peakTargetDbfs) : null,
+      };
+      const queued = await call('/v1/projects/' + project.id + '/assets/' + asset.id + '/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      setProcessingJob(queued);
+      const timer = setInterval(async () => {
+        try {
+          const next = await call('/v1/jobs/' + queued.id);
+          setProcessingJob(next);
+          if (next.status === 'completed') {
+            clearInterval(timer);
+            const result = JSON.parse(next.result_json || '{}') as { output_asset_id?: string };
+            if (!result.output_asset_id) throw new Error('اكتملت المهمة دون معرّف ملف الناتج.');
+            const headers = new Headers();
+            if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
+            const response = await fetch(API + '/v1/projects/' + project.id + '/assets/' + result.output_asset_id + '/content', { headers });
+            if (!response.ok) throw new Error('تعذّر تحميل الملف المعالج: ' + response.status);
+            const nextUrl = URL.createObjectURL(await response.blob());
+            setProcessedAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return nextUrl; });
+          } else if (next.status === 'failed') {
+            clearInterval(timer);
+          }
+        } catch (e) { clearInterval(timer); setError(String(e)); }
+      }, 2000);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -209,6 +255,21 @@ export default function Home() {
         <p className="muted">هذه مؤشرات استكشافية وليست تشخيصًا للمقام أو حكمًا على جودة الأداء.</p>
       </section>}{job.result_json && <details><summary>عرض بيانات التحليل الخام</summary><pre className="result">{JSON.stringify(JSON.parse(job.result_json), null, 2)}</pre></details>}{job.error && <p className="error">{job.error}</p>}</div>}
     </section>
+
+    {asset && <section className="panel processing-panel">
+      <h2>٥. معالجة صوتية غير إتلافية</h2>
+      <p className="muted">راجع الإعدادات ثم اضغط تنفيذ. سيُنشأ ملف WAV جديد بإعداداتك، ويظل الملف الأصلي محفوظًا كما هو. هذه سلسلة تنظيف أولية وليست ماسترنغ تلقائيًا.</p>
+      <div className="processing-grid">
+        <label>مرشح الترددات المنخفضة (Hz)<input className="field" type="number" min="1" max="20000" value={highpassHz} onChange={e => setHighpassHz(e.target.value)} /></label>
+        <label>عتبة الضغط (dBFS)<input className="field" type="number" min="-80" max="-0.1" step="0.5" value={thresholdDb} onChange={e => setThresholdDb(e.target.value)} /></label>
+        <label>نسبة الضغط<input className="field" type="number" min="1" max="20" step="0.1" value={compressorRatio} onChange={e => setCompressorRatio(e.target.value)} /></label>
+        <label>هدف الذروة (dBFS)<input className="field" type="number" min="-24" max="0" step="0.5" value={peakTargetDbfs} onChange={e => setPeakTargetDbfs(e.target.value)} /></label>
+      </div>
+      <button className="btn" onClick={processAudio} disabled={busy || !asset}>تنفيذ وإنشاء نسخة جديدة</button>
+      {processingJob && <p className="muted">حالة المعالجة: <span className="status">{processingJob.status}</span></p>}
+      {processingJob?.error && <p className="error">{processingJob.error}</p>}
+      {processedAudioUrl && <div className="processed-preview"><h3>النسخة المعالجة</h3><audio controls preload="metadata" src={processedAudioUrl} /><a className="download-link" href={processedAudioUrl} download="soniq-processed.wav">تنزيل النسخة المعالجة</a></div>}
+    </section>}
     {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
   </main>;
 }
