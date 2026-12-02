@@ -101,6 +101,15 @@ def test_pitch_ornaments_validate_input_shapes_and_thresholds():
         estimate_pitch_ornaments([0, 1], [440, 450], glide_threshold_cents_per_second=0)
 
 
+def test_pitch_ornaments_reject_non_monotonic_or_invalid_timestamps():
+    with pytest.raises(ValueError):
+        estimate_pitch_ornaments([0.0, 0.02, 0.01], [440.0, 445.0, 450.0])
+    with pytest.raises(ValueError):
+        estimate_pitch_ornaments([0.0, np.nan], [440.0, 445.0])
+    with pytest.raises(ValueError):
+        estimate_pitch_ornaments([0.0, -0.02], [440.0, 445.0])
+
+
 
 def test_segment_voiced_phrases_merges_short_gaps_and_splits_long_gaps():
     times = np.arange(0, 3, 0.02)
