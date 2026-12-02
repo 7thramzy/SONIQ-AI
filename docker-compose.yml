@@ -1,35 +1,55 @@
 services:
   postgres:
     image: postgres:16-alpine
-    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-soniq}
       POSTGRES_USER: ${POSTGRES_USER:-soniq}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
-    ports:
-      - "5432:5432"
-    volumes:
-      - soniq_postgres:/var/lib/postgresql/data
+    volumes: [soniq_postgres:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soniq} -d ${POSTGRES_DB:-soniq}"]
+      test: [CMD-SHELL, pg_isready -U ${POSTGRES_USER:-soniq} -d ${POSTGRES_DB:-soniq}]
       interval: 5s
       timeout: 3s
       retries: 10
-
   redis:
     image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - soniq_redis:/data
+    command: [redis-server, --appendonly, 'yes']
+    volumes: [soniq_redis:/data]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [CMD, redis-cli, ping]
       interval: 5s
       timeout: 3s
       retries: 10
-
+  api:
+    build: ./services/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+      API_KEY: ${API_KEY:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
+    ports: ['8000:8000']
+    volumes: [soniq_audio:/data]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  worker:
+    build: {context: ., dockerfile: services/worker/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /data
+    volumes: [soniq_audio:/data]
+    depends_on: [api, redis, postgres]
+  mcp:
+    build: ./services/mcp
+    environment:
+      SONIQ_API_URL: http://api:8000
+      SONIQ_MCP_TOKEN: ${API_KEY:-}
+      MCP_TRANSPORT: streamable-http
+    ports: ['8001:8000']
+    depends_on: [api]
 volumes:
   soniq_postgres:
   soniq_redis:
+  soniq_audio:

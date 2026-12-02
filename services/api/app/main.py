@@ -1,0 +1,59 @@
+import os, uuid
+from pathlib import Path
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from sqlalchemy.orm import Session
+from .config import settings
+from .db import Base, engine, get_db
+from .models import Project, Asset, Job
+from .schemas import ProjectCreate, ProjectOut, AssetOut, JobOut
+from .security import require_api_key
+from .tasks import analyze_asset
+Base.metadata.create_all(bind=engine)
+Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+app = FastAPI(title='SONIQ AI API', version='0.1.0', description='Arabic-first cloud audio engineering backend')
+@app.get('/health')
+def health(): return {'status': 'ok', 'service': 'soniq-api'}
+@app.post('/v1/projects', response_model=ProjectOut, dependencies=[Depends(require_api_key)])
+def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
+    project = Project(name=payload.name.strip()); db.add(project); db.commit(); db.refresh(project); return project
+@app.get('/v1/projects', response_model=list[ProjectOut], dependencies=[Depends(require_api_key)])
+def list_projects(db: Session = Depends(get_db)): return db.query(Project).order_by(Project.created_at.desc()).all()
+@app.post('/v1/projects/{project_id}/assets', response_model=AssetOut, dependencies=[Depends(require_api_key)])
+async def upload_asset(project_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if not project: raise HTTPException(404, 'Project not found')
+    suffix = Path(file.filename or '').suffix.lower()
+    if suffix not in {'.wav','.mp3','.flac','.m4a','.aac','.ogg','.opus'}: raise HTTPException(415, 'Unsupported audio extension')
+    folder = Path(settings.storage_dir) / project_id; folder.mkdir(parents=True, exist_ok=True)
+    stored = str(uuid.uuid4()) + suffix; target = folder / stored; size = 0
+    try:
+        with target.open('wb') as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > settings.max_upload_mb * 1024 * 1024: raise HTTPException(413, 'Upload exceeds configured size limit')
+                out.write(chunk)
+    except Exception:
+        target.unlink(missing_ok=True); raise
+    asset = Asset(project_id=project_id, filename=Path(file.filename or stored).name[:255], stored_name=stored,
+      content_type=file.content_type or 'application/octet-stream', size_bytes=size)
+    db.add(asset); db.commit(); db.refresh(asset); return asset
+@app.get('/v1/projects/{project_id}/assets', response_model=list[AssetOut], dependencies=[Depends(require_api_key)])
+def list_assets(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id): raise HTTPException(404, 'Project not found')
+    return db.query(Asset).filter_by(project_id=project_id).order_by(Asset.created_at.desc()).all()
+@app.post('/v1/projects/{project_id}/assets/{asset_id}/analyze', response_model=JobOut, dependencies=[Depends(require_api_key)])
+def enqueue_analysis(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset: raise HTTPException(404, 'Asset not found in project')
+    job = Job(project_id=project_id, asset_id=asset_id, kind='media_probe', status='queued')
+    db.add(job); db.commit(); db.refresh(job)
+    try: analyze_asset.delay(job.id)
+    except Exception as exc:
+        job.status='failed'; job.error='Queue unavailable: ' + str(exc)[:400]; db.commit()
+        raise HTTPException(503, 'Audio worker queue unavailable')
+    return job
+@app.get('/v1/jobs/{job_id}', response_model=JobOut, dependencies=[Depends(require_api_key)])
+def get_job(job_id: str, db: Session = Depends(get_db)):
+    job = db.get(Job, job_id)
+    if not job: raise HTTPException(404, 'Job not found')
+    return job
