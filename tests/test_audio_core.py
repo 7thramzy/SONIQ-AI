@@ -22,6 +22,9 @@ def test_audio_core_analyzes_generated_audio_fixture(tmp_path):
     assert result.f0_voiced_ratio > 0.9
     assert len(result.f0_contour_hz) <= 600
     assert len(result.f0_contour_times_seconds) == len(result.f0_contour_hz)
+    assert 0 < len(result.waveform_rms) <= 1200
+    assert len(result.waveform_times_seconds) == len(result.waveform_rms)
+    assert result.waveform_rms[0] >= 0
     assert result.f0_contour_hz[0] is not None
     assert len(result.vocal_phrases) == 1
     assert result.vocal_phrases[0]["median_f0_hz"] == pytest.approx(220, abs=8)
