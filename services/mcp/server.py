@@ -81,6 +81,35 @@ async def separate_audio(project_id: str, asset_id: str) -> dict:
 
 
 @mcp.tool()
+async def mixdown_audio(
+    project_id: str,
+    source_asset_id: str,
+    stems: list[dict],
+    peak_target_dbfs: float | None = -1.0,
+) -> dict:
+    '''Queue a non-destructive mixdown from registered project stem assets.
+
+    Each stem item contains asset_id, optional gain_db (-60..12), and optional muted.
+    The result is a new WAV asset; source and stem files are preserved.
+    '''
+    return await request(
+        'POST',
+        '/v1/projects/' + project_id + '/mixdowns',
+        json={
+            'source_asset_id': source_asset_id,
+            'stems': stems,
+            'peak_target_dbfs': peak_target_dbfs,
+        },
+    )
+
+
+@mcp.tool()
+async def list_project_jobs(project_id: str) -> list:
+    '''List recent analysis, separation, processing and mixdown jobs for a project.'''
+    return await request('GET', '/v1/projects/' + project_id + '/jobs')
+
+
+@mcp.tool()
 async def get_job(job_id: str) -> dict:
     '''Get status and result for an asynchronous SONIQ processing job.'''
     return await request('GET', '/v1/jobs/' + job_id)
