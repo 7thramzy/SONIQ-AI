@@ -1,12 +1,16 @@
 """CPU analysis adapter; pitch stays continuous (not snapped to 12-TET)."""
 from __future__ import annotations
+
 import numpy as np
 import librosa
+
 from .base import AudioAnalysisResult
 from .pitch_metrics import compact_f0_contour, estimate_quarter_tone_frame_ratio
 
+
 class LibrosaAudioAnalyzer:
     name = "librosa-cpu-v1"
+
     def __init__(self, sample_rate: int = 22050, pitch_window_seconds: int = 45):
         self.sample_rate = sample_rate
         self.pitch_window_seconds = pitch_window_seconds
@@ -36,26 +40,50 @@ class LibrosaAudioAnalyzer:
         if beat_intervals.size:
             variability = float(np.std(beat_intervals) / max(np.mean(beat_intervals), 1e-9))
             confidence = float(max(0.0, min(1.0, 1.0 - variability)))
-        # pyin retains non-equal-tempered pitch estimates; only a bounded segment is
-        # analyzed to keep CPU jobs predictable. This is an F0 estimate, not maqam ID.
+
+        # Analyze a bounded segment; keep the F0 contour continuous in Hz.
         pitch_audio = mono[: min(mono.size, self.pitch_window_seconds * sr)]
-        f0, voiced, _ = librosa.pyin(pitch_audio, fmin=librosa.note_to_hz("C2"),
-                                     fmax=librosa.note_to_hz("B6"), sr=sr,
-                                     frame_length=2048, hop_length=hop)
-        voiced_mask = np.asarray(voiced, dtype=bool) & np.isfinite(f0) & (f0 > 0)\n        valid = f0[voiced_mask]\n        contour_times, contour_hz, voiced_ratio = compact_f0_contour(\n            np.where(voiced_mask, f0, np.nan), sample_rate=sr, hop_length=hop\n        )
+        f0, voiced, _ = librosa.pyin(
+            pitch_audio,
+            fmin=librosa.note_to_hz("C2"),
+            fmax=librosa.note_to_hz("B6"),
+            sr=sr,
+            frame_length=2048,
+            hop_length=hop,
+        )
+        voiced_mask = np.asarray(voiced, dtype=bool) & np.isfinite(f0) & (f0 > 0)
+        valid = f0[voiced_mask]
+        contour_times, contour_hz, voiced_ratio = compact_f0_contour(
+            np.where(voiced_mask, f0, np.nan),
+            sample_rate=sr,
+            hop_length=hop,
+        )
+
         notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
-        notes.append("F0 remains continuous and is not quantized to 12-tone equal temperament; maqam classification is not included.")
+        notes.append(
+            "F0 remains continuous and is not quantized to 12-tone equal temperament; maqam classification is not included."
+        )
         return AudioAnalysisResult(
-            engine=self.name, duration_seconds=duration, sample_rate=sr, channels=channels,
-            tempo_bpm=tempo_value, tempo_confidence=confidence,
-            rms_mean=float(np.mean(rms)), peak=float(np.max(np.abs(mono))),
-            spectral_centroid_hz=float(np.mean(centroid)), spectral_rolloff_hz=float(np.mean(rolloff)),
+            engine=self.name,
+            duration_seconds=duration,
+            sample_rate=sr,
+            channels=channels,
+            tempo_bpm=tempo_value,
+            tempo_confidence=confidence,
+            rms_mean=float(np.mean(rms)),
+            peak=float(np.max(np.abs(mono))),
+            spectral_centroid_hz=float(np.mean(centroid)),
+            spectral_rolloff_hz=float(np.mean(rolloff)),
             zero_crossing_rate=float(np.mean(zcr)),
             f0_median_hz=float(np.median(valid)) if valid.size else None,
             f0_min_hz=float(np.min(valid)) if valid.size else None,
             f0_max_hz=float(np.max(valid)) if valid.size else None,
             f0_sample_rate_hz=float(sr / hop),
+            f0_voiced_ratio=voiced_ratio,
+            f0_contour_times_seconds=contour_times,
+            f0_contour_hz=contour_hz,
             quarter_tone_frame_ratio=estimate_quarter_tone_frame_ratio(valid),
-            notes=notes)
+            notes=notes,
+        )
