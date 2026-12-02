@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from audio_core.pitch_metrics import compact_f0_contour, estimate_quarter_tone_frame_ratio
+from audio_core.pitch_metrics import (\n    compact_f0_contour,\n    estimate_pitch_ornaments,\n    estimate_quarter_tone_frame_ratio,\n)
 
 
 def test_quarter_tone_frame_ratio_detects_50_cent_offsets():
