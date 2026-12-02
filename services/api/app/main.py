@@ -12,16 +12,16 @@ from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
 from .models import Asset, Job, Project
-from .schemas import AssetOut, JobOut, ProjectCreate, ProjectOut
+from .schemas import AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
 from .security import require_api_key
-from .tasks import analyze_asset, separate_asset
+from .tasks import analyze_asset, process_asset, separate_asset
 
 Base.metadata.create_all(bind=engine)
 Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="SONIQ AI API",
-    version="0.3.0",
+    version="0.4.0",
     description="Arabic-first cloud audio engineering backend",
 )
 app.add_middleware(
@@ -140,13 +140,13 @@ def list_assets(project_id: str, db: Session = Depends(get_db)):
     dependencies=[Depends(require_api_key)],
 )
 def get_asset_content(project_id: str, asset_id: str, db: Session = Depends(get_db)):
-    """Serve an uploaded asset only after project/asset ownership is matched."""
+    """Serve an asset only when its resolved path remains inside its project folder."""
     asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
     if not asset:
         raise HTTPException(404, "Asset not found in project")
-    storage_root = Path(settings.storage_dir).resolve()
-    target = (storage_root / project_id / asset.stored_name).resolve()
-    if target.parent != (storage_root / project_id).resolve() or not target.is_file():
+    project_root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+    target = (project_root / asset.stored_name).resolve()
+    if project_root not in target.parents or not target.is_file():
         raise HTTPException(404, "Stored audio asset is unavailable")
     return FileResponse(
         target,
@@ -176,6 +176,40 @@ def enqueue_analysis(project_id: str, asset_id: str, db: Session = Depends(get_d
         job.error = "Queue unavailable: " + str(exc)[:400]
         db.commit()
         raise HTTPException(503, "Audio worker queue unavailable") from exc
+    return job
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/{asset_id}/process",
+    response_model=JobOut,
+    dependencies=[Depends(require_api_key)],
+)
+def enqueue_processing(
+    project_id: str,
+    asset_id: str,
+    payload: AudioProcessRequest,
+    db: Session = Depends(get_db),
+):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset:
+        raise HTTPException(404, "Asset not found in project")
+    job = Job(
+        project_id=project_id,
+        asset_id=asset_id,
+        kind="audio_processing",
+        status="queued",
+        result_json=payload.model_dump_json(),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    try:
+        process_asset.delay(job.id)
+    except Exception as exc:
+        job.status = "failed"
+        job.error = "Processing queue unavailable: " + str(exc)[:400]
+        db.commit()
+        raise HTTPException(503, "Audio processing queue unavailable") from exc
     return job
 
 
