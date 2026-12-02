@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import AudioProcessRequest
+from app.schemas import AudioMixRequest, AudioProcessRequest
 
 
 def test_audio_process_request_accepts_bounded_settings():
@@ -28,3 +28,28 @@ def test_audio_process_request_accepts_bounded_settings():
 def test_audio_process_request_rejects_out_of_range_settings(settings):
     with pytest.raises(ValidationError):
         AudioProcessRequest(**settings)
+
+
+
+def test_audio_mix_request_accepts_valid_stems():
+    payload = AudioMixRequest(
+        source_asset_id="source-asset",
+        stems=[
+            {"asset_id": "vocals", "gain_db": -2.5},
+            {"asset_id": "music", "gain_db": 1.0},
+        ],
+    )
+    assert len(payload.stems) == 2
+    assert payload.peak_target_dbfs == -1.0
+
+
+@pytest.mark.parametrize("payload", [
+    {"source_asset_id": "source", "stems": [{"asset_id": "one"}]},
+    {"source_asset_id": "source", "stems": [{"asset_id": "one"}, {"asset_id": "one"}]},
+    {"source_asset_id": "source", "stems": [{"asset_id": "source"}, {"asset_id": "two"}]},
+    {"source_asset_id": "source", "stems": [{"asset_id": "one", "muted": True}, {"asset_id": "two", "muted": True}]},
+    {"source_asset_id": "source", "stems": [{"asset_id": "one", "gain_db": 20}, {"asset_id": "two"}]},
+])
+def test_audio_mix_request_rejects_invalid_stem_plans(payload):
+    with pytest.raises(ValidationError):
+        AudioMixRequest(**payload)
