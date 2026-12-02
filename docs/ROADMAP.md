@@ -55,7 +55,7 @@
 - [x] Authenticated original-audio preview and interval timeline for voiced phrases and stable-pitch candidates.
 - [x] Compact waveform-envelope visualization on the audio preview timeline.
 - [x] Original-versus-processed A/B playback in the web studio.
-- [ ] Stem mixer and mix-plan editor.
+- [ ] Stem mixer and mix-plan editor (initial per-stem audition, gain, mute and solo controls are implemented; synchronized playback, durable mix plans and mixdown export remain).
 - [ ] Version history and export UI.
 
 ## Release gates
