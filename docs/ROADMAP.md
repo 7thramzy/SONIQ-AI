@@ -48,7 +48,8 @@
 ## Phase 6 — MCP and Studio workflows
 - [x] MCP project, asset listing, analysis dispatch, separation and job status tools.
 - [ ] Analyze / Assist / Auto Engineer modes with explicit approval semantics.
-- [ ] Waveform/timeline, stem mixer, mix-plan editor and A/B preview.
+- [x] Authenticated original-audio preview and interval timeline for voiced phrases and stable-pitch candidates.
+- [ ] Waveform visualization, stem mixer, mix-plan editor and A/B preview.
 - [ ] Version history and export UI.
 
 ## Release gates
