@@ -88,6 +88,7 @@ export default function Home() {
   const [job, setJob] = useState<Job | null>(null);
   const [processingJob, setProcessingJob] = useState<Job | null>(null);
   const [processedAudioUrl, setProcessedAudioUrl] = useState<string | null>(null);
+  const [previewVersion, setPreviewVersion] = useState<'original' | 'processed'>('original');
   const [highpassHz, setHighpassHz] = useState('80');
   const [thresholdDb, setThresholdDb] = useState('-18');
   const [compressorRatio, setCompressorRatio] = useState('2.5');
@@ -182,6 +183,7 @@ export default function Home() {
             if (!response.ok) throw new Error('تعذّر تحميل الملف المعالج: ' + response.status);
             const nextUrl = URL.createObjectURL(await response.blob());
             setProcessedAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return nextUrl; });
+            setPreviewVersion('processed');
           } else if (next.status === 'failed') {
             clearInterval(timer);
           }
@@ -200,7 +202,14 @@ export default function Home() {
     {asset && audioUrl && <section className="panel audio-timeline">
       <h2>معاينة الصوت والمسار الزمني</h2>
       <p className="muted">استمع إلى الملف الأصلي وراجع مواضع المقاطع والمناطق النغمية بعد اكتمال التحليل. لا يتم تعديل الملف الأصلي.</p>
-      <audio controls preload="metadata" src={audioUrl} />
+      {processedAudioUrl ? <div className="ab-preview">
+        <div className="ab-switch" role="group" aria-label="اختيار إصدار المعاينة">
+          <button type="button" className={previewVersion === 'original' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('original')}>A · الأصل</button>
+          <button type="button" className={previewVersion === 'processed' ? 'btn ab-button active' : 'btn ab-button'} onClick={() => setPreviewVersion('processed')}>B · المعالجة</button>
+        </div>
+        <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.'}</p>
+        <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? audioUrl : processedAudioUrl} />
+      </div> : <audio controls preload="metadata" src={audioUrl} />}
       {analysis && <div className="waveform-preview">
         <h3>الموجة الصوتية</h3>
         {waveform ? <svg className="waveform-chart" viewBox="0 0 900 90" role="img" aria-label="غلاف شدة الصوت عبر الزمن">
@@ -268,7 +277,7 @@ export default function Home() {
       <button className="btn" onClick={processAudio} disabled={busy || !asset}>تنفيذ وإنشاء نسخة جديدة</button>
       {processingJob && <p className="muted">حالة المعالجة: <span className="status">{processingJob.status}</span></p>}
       {processingJob?.error && <p className="error">{processingJob.error}</p>}
-      {processedAudioUrl && <div className="processed-preview"><h3>النسخة المعالجة</h3><audio controls preload="metadata" src={processedAudioUrl} /><a className="download-link" href={processedAudioUrl} download="soniq-processed.wav">تنزيل النسخة المعالجة</a></div>}
+      {processedAudioUrl && <div className="processed-preview"><h3>النسخة المعالجة جاهزة</h3><p className="muted">استخدم المقارنة A/B في مشغل المعاينة أعلى الصفحة للتبديل بين الأصل والنسخة الجديدة.</p><a className="download-link" href={processedAudioUrl} download="soniq-processed.wav">تنزيل النسخة المعالجة</a></div>}
     </section>}
     {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
   </main>;
