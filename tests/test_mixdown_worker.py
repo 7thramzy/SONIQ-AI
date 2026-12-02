@@ -19,6 +19,7 @@ def test_mixdown_worker_creates_new_wav_and_preserves_sources(tmp_path, monkeypa
     times = np.arange(sample_rate // 2, dtype=np.float64) / sample_rate
     vocals = 0.15 * np.sin(2 * np.pi * 220 * times)
     accompaniment = 0.12 * np.sin(2 * np.pi * 330 * times)
+    sf.write(project_dir / "original.wav", vocals + accompaniment, sample_rate, subtype="PCM_16")
     sf.write(project_dir / "vocals.wav", vocals, sample_rate, subtype="PCM_16")
     sf.write(project_dir / "accompaniment.wav", accompaniment, sample_rate, subtype="PCM_16")
     vocals_bytes = (project_dir / "vocals.wav").read_bytes()
@@ -35,8 +36,8 @@ def test_mixdown_worker_creates_new_wav_and_preserves_sources(tmp_path, monkeypa
         db.add(project)
         db.flush()
         source = Asset(
-            project_id=project_id, filename="song.wav", stored_name="vocals.wav",
-            content_type="audio/wav", size_bytes=(project_dir / "vocals.wav").stat().st_size,
+            project_id=project_id, filename="song.wav", stored_name="original.wav",
+            content_type="audio/wav", size_bytes=(project_dir / "original.wav").stat().st_size,
         )
         db.add(source)
         db.flush()
