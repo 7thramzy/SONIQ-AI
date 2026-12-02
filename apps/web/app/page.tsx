@@ -14,6 +14,7 @@ type AnalysisFeatures = {
   vibrato_rate_hz?: number | null;
   vibrato_extent_cents?: number | null;
   vocal_phrases?: { index: number; start_seconds: number; end_seconds: number; duration_seconds: number; median_f0_hz: number; min_f0_hz: number; max_f0_hz: number; voiced_frames: number }[];
+  pitch_event_candidates?: { index: number; start_seconds: number; end_seconds: number; duration_seconds: number; median_f0_hz: number; pitch_spread_cents: number; median_slope_cents_per_second: number; frames: number }[];
   f0_min_hz?: number | null;
   f0_max_hz?: number | null;
   f0_median_hz?: number | null;
@@ -147,6 +148,17 @@ export default function Home() {
             <span>{phrase.duration_seconds.toFixed(2)}s</span>
             <span>F0 الوسيط {phrase.median_f0_hz.toFixed(1)} Hz</span>
           </li>)}</ol> : <p className="muted">لم يتم اكتشاف مقاطع صوتية مستمرة كافية.</p>}
+        </div>
+        <div className="phrases">
+          <h3>مناطق الاستقرار النغمي المرشّحة</h3>
+          <p className="muted">مقاطع ذات تغيّر لحني منخفض نسبيًا حولها النظام إلى مناطق مرشّحة للمراجعة؛ الانتقالات السريعة لا تُحوّل إلى نغمات ثابتة ولا تُعرض كتعرف موسيقي مؤكد.</p>
+          {analysis.pitch_event_candidates?.length ? <ol>{analysis.pitch_event_candidates.map(event => <li key={event.index}>
+            <strong>منطقة {event.index}</strong>
+            <span>{event.start_seconds.toFixed(2)}s – {event.end_seconds.toFixed(2)}s</span>
+            <span>{event.duration_seconds.toFixed(2)}s</span>
+            <span>F0 الوسيط {event.median_f0_hz.toFixed(1)} Hz</span>
+            <span>اتساع تقريبي {event.pitch_spread_cents.toFixed(1)} cents</span>
+          </li>)}</ol> : <p className="muted">لم تظهر مناطق استقرار كافية وفق العتبات الحالية.</p>}
         </div>
         <p className="muted">هذه مؤشرات استكشافية وليست تشخيصًا للمقام أو حكمًا على جودة الأداء.</p>
       </section>}{job.result_json && <details><summary>عرض بيانات التحليل الخام</summary><pre className="result">{JSON.stringify(JSON.parse(job.result_json), null, 2)}</pre></details>}{job.error && <p className="error">{job.error}</p>}</div>}
