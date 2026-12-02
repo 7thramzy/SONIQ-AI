@@ -72,9 +72,13 @@ def estimate_pitch_ornaments(
     values = np.asarray(f0_hz, dtype=float).reshape(-1)
     if times.size != values.size:
         raise ValueError("times_seconds and f0_hz must have equal lengths")
+    if not np.all(np.isfinite(times)) or np.any(times < 0):
+        raise ValueError("timestamps must be finite and non-negative")
+    if times.size > 1 and np.any(np.diff(times) <= 0):
+        raise ValueError("timestamps must be strictly increasing")
     if times.size < 2:
         return None, None, None
-    valid = np.isfinite(times) & (times >= 0) & np.isfinite(values) & (values > 0)
+    valid = np.isfinite(values) & (values > 0)
     pair_valid = valid[:-1] & valid[1:] & (np.diff(times) > 0)
     glide_ratio = None
     if np.any(pair_valid):
