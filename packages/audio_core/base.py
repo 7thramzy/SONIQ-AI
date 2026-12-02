@@ -1,0 +1,29 @@
+"""Stable contracts shared by workers, API adapters and future clients."""
+from dataclasses import asdict, dataclass, field
+from typing import Any, Protocol
+
+@dataclass(slots=True)
+class AudioAnalysisResult:
+    engine: str
+    duration_seconds: float
+    sample_rate: int
+    channels: int
+    tempo_bpm: float | None = None
+    tempo_confidence: float | None = None
+    rms_mean: float | None = None
+    peak: float | None = None
+    spectral_centroid_hz: float | None = None
+    spectral_rolloff_hz: float | None = None
+    zero_crossing_rate: float | None = None
+    f0_median_hz: float | None = None
+    f0_min_hz: float | None = None
+    f0_max_hz: float | None = None
+    f0_sample_rate_hz: float | None = None
+    notes: list[str] = field(default_factory=list)
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+class AudioAnalyzer(Protocol):
+    """Plug-in contract: any analysis engine can implement this interface."""
+    name: str
+    def analyze(self, path: str) -> AudioAnalysisResult: ...

@@ -1,0 +1,58 @@
+"""CPU analysis adapter; pitch stays continuous (not snapped to 12-TET)."""
+from __future__ import annotations
+import numpy as np
+import librosa
+from .base import AudioAnalysisResult
+
+class LibrosaAudioAnalyzer:
+    name = "librosa-cpu-v1"
+    def __init__(self, sample_rate: int = 22050, pitch_window_seconds: int = 45):
+        self.sample_rate = sample_rate
+        self.pitch_window_seconds = pitch_window_seconds
+
+    def analyze(self, path: str) -> AudioAnalysisResult:
+        y, sr = librosa.load(path, sr=self.sample_rate, mono=False)
+        if y.size == 0:
+            raise ValueError("Audio file contains no decodable samples")
+        if y.ndim == 1:
+            channels = 1
+            mono = y
+        else:
+            channels = int(y.shape[0])
+            mono = librosa.to_mono(y)
+        duration = float(mono.size / sr)
+        if duration < 0.5:
+            raise ValueError("Audio is too short for reliable feature analysis (minimum 0.5 seconds)")
+        hop = 512
+        rms = librosa.feature.rms(y=mono, hop_length=hop)[0]
+        centroid = librosa.feature.spectral_centroid(y=mono, sr=sr, hop_length=hop)[0]
+        rolloff = librosa.feature.spectral_rolloff(y=mono, sr=sr, hop_length=hop)[0]
+        zcr = librosa.feature.zero_crossing_rate(mono, hop_length=hop)[0]
+        tempo, beat_frames = librosa.beat.beat_track(y=mono, sr=sr, hop_length=hop, units="frames")
+        tempo_value = float(np.asarray(tempo).reshape(-1)[0]) if np.size(tempo) else None
+        beat_intervals = np.diff(beat_frames) if len(beat_frames) > 1 else np.array([])
+        confidence = None
+        if beat_intervals.size:
+            variability = float(np.std(beat_intervals) / max(np.mean(beat_intervals), 1e-9))
+            confidence = float(max(0.0, min(1.0, 1.0 - variability)))
+        # pyin retains non-equal-tempered pitch estimates; only a bounded segment is
+        # analyzed to keep CPU jobs predictable. This is an F0 estimate, not maqam ID.
+        pitch_audio = mono[: min(mono.size, self.pitch_window_seconds * sr)]
+        f0, voiced, _ = librosa.pyin(pitch_audio, fmin=librosa.note_to_hz("C2"),
+                                     fmax=librosa.note_to_hz("B6"), sr=sr,
+                                     frame_length=2048, hop_length=hop)
+        valid = f0[np.asarray(voiced, dtype=bool) & np.isfinite(f0)]
+        notes = ["Tempo and timbre features are estimates; review against the audio."]
+        if duration > self.pitch_window_seconds:
+            notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
+        notes.append("F0 remains continuous and is not quantized to 12-tone equal temperament; maqam classification is not included.")
+        return AudioAnalysisResult(
+            engine=self.name, duration_seconds=duration, sample_rate=sr, channels=channels,
+            tempo_bpm=tempo_value, tempo_confidence=confidence,
+            rms_mean=float(np.mean(rms)), peak=float(np.max(np.abs(mono))),
+            spectral_centroid_hz=float(np.mean(centroid)), spectral_rolloff_hz=float(np.mean(rolloff)),
+            zero_crossing_rate=float(np.mean(zcr)),
+            f0_median_hz=float(np.median(valid)) if valid.size else None,
+            f0_min_hz=float(np.min(valid)) if valid.size else None,
+            f0_max_hz=float(np.max(valid)) if valid.size else None,
+            f0_sample_rate_hz=float(sr / hop), notes=notes)
