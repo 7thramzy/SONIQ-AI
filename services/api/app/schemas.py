@@ -30,6 +30,8 @@ class JobOut(BaseModel):
     status: str
     result_json: str | None
     error: str | None
+    created_at: datetime
+    updated_at: datetime
     model_config = {'from_attributes': True}
 
 
