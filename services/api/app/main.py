@@ -8,10 +8,10 @@ from .db import Base, engine, get_db
 from .models import Project, Asset, Job
 from .schemas import ProjectCreate, ProjectOut, AssetOut, JobOut
 from .security import require_api_key
-from .tasks import analyze_asset
+from .tasks import analyze_asset, separate_asset
 Base.metadata.create_all(bind=engine)
 Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
-app = FastAPI(title='SONIQ AI API', version='0.1.0', description='Arabic-first cloud audio engineering backend')
+app = FastAPI(title='SONIQ AI API', version='0.2.0', description='Arabic-first cloud audio engineering backend')
 app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:3000'], allow_credentials=False, allow_methods=['GET','POST','OPTIONS'], allow_headers=['Authorization','Content-Type'])
 @app.get('/health')
 def health(): return {'status': 'ok', 'service': 'soniq-api'}
@@ -46,10 +46,19 @@ def list_assets(project_id: str, db: Session = Depends(get_db)):
 def enqueue_analysis(project_id: str, asset_id: str, db: Session = Depends(get_db)):
     asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
     if not asset: raise HTTPException(404, 'Asset not found in project')
-    job = Job(project_id=project_id, asset_id=asset_id, kind='media_probe', status='queued'); db.add(job); db.commit(); db.refresh(job)
+    job = Job(project_id=project_id, asset_id=asset_id, kind='audio_analysis', status='queued'); db.add(job); db.commit(); db.refresh(job)
     try: analyze_asset.delay(job.id)
     except Exception as exc:
         job.status='failed'; job.error='Queue unavailable: ' + str(exc)[:400]; db.commit(); raise HTTPException(503, 'Audio worker queue unavailable')
+    return job
+@app.post('/v1/projects/{project_id}/assets/{asset_id}/separate', response_model=JobOut, dependencies=[Depends(require_api_key)])
+def enqueue_separation(project_id: str, asset_id: str, db: Session = Depends(get_db)):
+    asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
+    if not asset: raise HTTPException(404, 'Asset not found in project')
+    job = Job(project_id=project_id, asset_id=asset_id, kind='source_separation', status='queued'); db.add(job); db.commit(); db.refresh(job)
+    try: separate_asset.apply_async(args=[job.id], queue='separation')
+    except Exception as exc:
+        job.status='failed'; job.error='Separation queue unavailable: ' + str(exc)[:400]; db.commit(); raise HTTPException(503, 'Separation worker queue unavailable')
     return job
 @app.get('/v1/jobs/{job_id}', response_model=JobOut, dependencies=[Depends(require_api_key)])
 def get_job(job_id: str, db: Session = Depends(get_db)):

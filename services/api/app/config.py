@@ -8,5 +8,6 @@ class Settings(BaseSettings):
     api_key: str = ''
     max_upload_mb: int = 250
     max_audio_duration_seconds: int = 900
+    separation_model: str = 'model_bs_roformer_ep_317_sdr_12.9755.ckpt'
 
 settings = Settings()

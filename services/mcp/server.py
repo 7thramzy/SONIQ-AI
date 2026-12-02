@@ -23,8 +23,12 @@ async def list_assets(project_id: str) -> list:
     return await request('GET', '/v1/projects/' + project_id + '/assets')
 @mcp.tool()
 async def analyze_audio(project_id: str, asset_id: str) -> dict:
-    '''Queue metadata analysis for an uploaded audio asset; returns a job to poll.'''
+    '''Queue technical and signal analysis for an uploaded audio asset.'''
     return await request('POST', '/v1/projects/' + project_id + '/assets/' + asset_id + '/analyze')
+@mcp.tool()
+async def separate_audio(project_id: str, asset_id: str) -> dict:
+    '''Queue source separation; the result contains registered stem assets when complete.'''
+    return await request('POST', '/v1/projects/' + project_id + '/assets/' + asset_id + '/separate')
 @mcp.tool()
 async def get_job(job_id: str) -> dict:
     '''Get status and result for an asynchronous SONIQ processing job.'''

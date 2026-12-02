@@ -15,26 +15,34 @@
 - [ ] BPM/tempo and section-boundary evaluation on real material.
 - [ ] More robust loudness/true-peak and stereo analysis.
 
-## Phase 2 — Secure project and asset workflow
+## Phase 2 — Source separation
+- [x] Reusable SourceSeparator contract and audio-separator adapter.
+- [x] Isolated Celery separation queue and opt-in CPU worker profile.
+- [x] API and MCP job dispatch for source separation.
+- [x] Register generated stems as project assets with job provenance.
+- [ ] Build and execute separation worker image in CI (large model dependencies).
+- [ ] End-to-end separation on a real user-authorized audio fixture.
+- [ ] Evaluate bleed, artifacts, Arabic vocal preservation and model alternatives.
+
+## Phase 3 — Secure project and asset workflow
 - [ ] Per-user authentication and project ownership.
 - [ ] Private object storage and signed upload/download URLs.
 - [ ] File-signature validation, malware scanning and quotas.
 - [ ] Job cancellation, retry policy, idempotency and audit log.
 
-## Phase 3 — Arabic-aware audio intelligence
+## Phase 4 — Arabic-aware audio intelligence
 - [ ] Continuous F0 curves and pitch visualization.
 - [ ] Quarter-tone interval analysis and vocal ornamentation features.
 - [ ] Maqam model with confidence, uncertainty and expert-reviewed dataset.
 - [ ] Vocal/reference alignment and singing-specific evaluation.
 
-## Phase 4 — Audio processing
-- [ ] Source separation adapter and model evaluation.
+## Phase 5 — Audio processing
 - [ ] Vocal cleanup and non-destructive effects chain.
 - [ ] Mix rendering and version comparison.
 - [ ] Mastering and export quality checks.
 
-## Phase 5 — MCP and Studio workflows
-- [x] MCP project, asset listing, analysis dispatch and job status tools.
+## Phase 6 — MCP and Studio workflows
+- [x] MCP project, asset listing, analysis dispatch, separation and job status tools.
 - [ ] Analyze / Assist / Auto Engineer modes with explicit approval semantics.
 - [ ] Waveform/timeline, stem mixer, mix-plan editor and A/B preview.
 - [ ] Version history and export UI.
