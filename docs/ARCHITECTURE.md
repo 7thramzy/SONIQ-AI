@@ -85,3 +85,8 @@ The analysis contract exposes up to 200 `pitch_event_candidates`. The detector a
 ## Authenticated audio preview
 
 The API exposes `GET /v1/projects/{project_id}/assets/{asset_id}/content` behind the existing bearer-key dependency. It verifies that the asset belongs to the requested project and serves only the stored file resolved beneath that project's storage directory. The web client fetches the content with its in-memory key and creates a browser object URL for native audio playback. This is a development preview path; shared-key auth is not per-user authorization and production delivery should move to short-lived signed object-storage URLs.
+
+
+### Compact waveform envelope
+
+The analysis contract includes up to 1,200 RMS envelope samples with matching timestamps. The web studio renders this as a bounded waveform overview above the voiced-phrase and pitch-region lanes. It is a visual amplitude envelope, not a sample-accurate editor or spectrogram; the original audio remains separately playable.
