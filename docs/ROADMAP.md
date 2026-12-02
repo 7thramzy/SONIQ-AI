@@ -31,8 +31,10 @@
 - [ ] Job cancellation, retry policy, idempotency and audit log.
 
 ## Phase 4 — Arabic-aware audio intelligence
-- [x] Bounded continuous F0 contour and voiced-frame ratio in the analysis contract.\n- [ ] Pitch visualization in the web studio.
-- [x] Exploratory quarter-tone frame-ratio descriptor (not a maqam classifier).\n- [ ] Glide, vibrato and vocal-ornamentation descriptors with real-vocal evaluation.
+- [x] Bounded continuous F0 contour and voiced-frame ratio in the analysis contract.
+- [x] Pitch visualization in the web studio.
+- [x] Exploratory quarter-tone frame-ratio descriptor (not a maqam classifier).
+- [x] Exploratory glide and vibrato descriptors with synthetic signal tests.\n- [ ] Evaluate glide/vibrato descriptors on expert-annotated Arabic vocals.
 - [ ] Maqam model with confidence, uncertainty and expert-reviewed dataset.
 - [ ] Vocal/reference alignment and singing-specific evaluation.
 
