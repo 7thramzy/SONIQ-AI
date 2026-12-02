@@ -23,6 +23,9 @@ class AudioAnalysisResult:
     f0_contour_times_seconds: list[float] = field(default_factory=list)
     f0_contour_hz: list[float | None] = field(default_factory=list)
     quarter_tone_frame_ratio: float | None = None
+    glide_frame_ratio: float | None = None
+    vibrato_rate_hz: float | None = None
+    vibrato_extent_cents: float | None = None
     notes: list[str] = field(default_factory=list)
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
