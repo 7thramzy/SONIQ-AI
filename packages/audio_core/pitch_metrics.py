@@ -148,3 +148,74 @@ def estimate_pitch_ornaments(
     vibrato_rate = float(frequencies[band][peak_index])
     vibrato_extent = float(2.0 * np.sqrt(2.0) * np.std(residual))
     return glide_ratio, vibrato_rate, vibrato_extent
+
+
+def segment_voiced_phrases(
+    times_seconds: np.ndarray | list[float],
+    f0_hz: np.ndarray | list[float | None],
+    *,
+    min_phrase_seconds: float = 0.25,
+    merge_gap_seconds: float = 0.18,
+    max_phrases: int = 100,
+) -> list[dict[str, float | int]]:
+    """Segment voiced phrases from continuous F0 without quantizing pitch.
+
+    Brief unvoiced gaps are merged (e.g. tracker dropouts); longer gaps split
+    phrases. Each result carries timing and robust pitch summaries. This is a
+    voiced-activity segmentation aid, not linguistic syllable/word alignment.
+    """
+    if not np.isfinite(min_phrase_seconds) or min_phrase_seconds <= 0:
+        raise ValueError("min_phrase_seconds must be finite and positive")
+    if not np.isfinite(merge_gap_seconds) or merge_gap_seconds < 0:
+        raise ValueError("merge_gap_seconds must be finite and non-negative")
+    if max_phrases <= 0:
+        raise ValueError("max_phrases must be positive")
+    times = np.asarray(times_seconds, dtype=float).reshape(-1)
+    values = np.asarray(f0_hz, dtype=float).reshape(-1)
+    if times.size != values.size:
+        raise ValueError("times_seconds and f0_hz must have equal lengths")
+    if times.size < 2:
+        return []
+    valid = np.isfinite(times) & (times >= 0) & np.isfinite(values) & (values > 0)
+    if not np.any(valid):
+        return []
+    dt = float(np.median(np.diff(times)))
+    if not np.isfinite(dt) or dt <= 0:
+        raise ValueError("timestamps must be strictly increasing")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError("timestamps must be strictly increasing")
+
+    active = np.flatnonzero(valid)
+    runs: list[tuple[int, int]] = []
+    start = previous = int(active[0])
+    for raw_index in active[1:]:
+        index = int(raw_index)
+        gap_seconds = float(times[index] - times[previous] - dt)
+        if gap_seconds > merge_gap_seconds:
+            runs.append((start, previous + 1))
+            start = index
+        previous = index
+    runs.append((start, previous + 1))
+
+    phrases: list[dict[str, float | int]] = []
+    for first, last in runs:
+        start_time = float(times[first])
+        end_time = float(times[last - 1] + dt)
+        duration = end_time - start_time
+        if duration < min_phrase_seconds:
+            continue
+        segment = values[first:last]
+        segment = segment[np.isfinite(segment) & (segment > 0)]
+        if segment.size == 0:
+            continue
+        phrases.append({
+            "index": len(phrases) + 1,
+            "start_seconds": start_time,
+            "end_seconds": end_time,
+            "duration_seconds": duration,
+            "median_f0_hz": float(np.median(segment)),
+            "min_f0_hz": float(np.percentile(segment, 10)),
+            "max_f0_hz": float(np.percentile(segment, 90)),
+            "voiced_frames": int(segment.size),
+        })
+    return phrases[:max_phrases]
