@@ -36,8 +36,10 @@ function pitchPath(features: AnalysisFeatures): string {
   if (points.length < 2) return '';
   const minTime = times[0] ?? 0;
   const maxTime = times[times.length - 1] ?? minTime + 1;
-  const minHz = Math.min(...points.map(point => point.hz));
-  const maxHz = Math.max(...points.map(point => point.hz));
+  const rawMinHz = Math.min(...points.map(point => point.hz));
+  const rawMaxHz = Math.max(...points.map(point => point.hz));
+  const minHz = rawMinHz === rawMaxHz ? rawMinHz - 0.5 : rawMinHz;
+  const maxHz = rawMinHz === rawMaxHz ? rawMaxHz + 0.5 : rawMaxHz;
   const timeSpan = Math.max(maxTime - minTime, 0.001);
   const hzSpan = Math.max(maxHz - minHz, 1);
   let path = '';
