@@ -63,8 +63,12 @@ class LibrosaAudioAnalyzer:
             hop_length=hop,
         )
 
+        # Estimate ornaments before contour downsampling so vibrato frequencies
+        # are not lost when the API contour is compacted to 600 display points.
+        full_f0_times = np.arange(f0.size, dtype=float) * hop / sr
+        full_f0_hz = np.where(voiced_mask, f0, np.nan)
         glide_ratio, vibrato_rate, vibrato_extent = estimate_pitch_ornaments(
-            contour_times, contour_hz
+            full_f0_times, full_f0_hz
         )
         notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
