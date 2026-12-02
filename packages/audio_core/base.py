@@ -1,4 +1,4 @@
-""""Stable contracts shared by workers, API adapters and future clients."""
+"""Stable contracts shared by workers, API adapters and future clients."""
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
