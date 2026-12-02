@@ -25,6 +25,10 @@ The LibrosaAudioAnalyzer reports decoded duration, sample rate, channels, estima
 
 The studio can fetch an uploaded original through the authenticated asset-content endpoint and play it in the browser. After analysis, it renders a compact RMS waveform envelope and overlays voiced-phrase and stable-pitch candidate intervals on a timeline. The original asset remains unchanged; this is a review aid, not a multitrack editor.
 
+## Processing engine foundation
+
+A reusable non-destructive DSP starter component is available in `packages/audio_core/processing.py` (high-pass filter, compressor, makeup gain and optional peak normalization). It currently operates on decoded arrays and is not yet exposed as a user-facing render job or versioned export workflow.
+
 ## Source separation
 
 A reusable SourceSeparator contract and an adapter for the audio-separator Python package are wired to an isolated Celery queue. Start the optional worker with:
