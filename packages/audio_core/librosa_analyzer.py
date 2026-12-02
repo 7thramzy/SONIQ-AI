@@ -71,7 +71,8 @@ class LibrosaAudioAnalyzer:
         glide_ratio, vibrato_rate, vibrato_extent = estimate_pitch_ornaments(
             full_f0_times, full_f0_hz
         )
-        vocal_phrases = segment_voiced_phrases(full_f0_times, full_f0_hz)\n        notes = ["Tempo and timbre features are estimates; review against the audio."]
+        vocal_phrases = segment_voiced_phrases(full_f0_times, full_f0_hz)
+        notes = ["Tempo and timbre features are estimates; review against the audio."]
         if duration > self.pitch_window_seconds:
             notes.append(f"F0 was sampled from the first {self.pitch_window_seconds} seconds only.")
         notes.append(
