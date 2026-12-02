@@ -57,3 +57,8 @@ MCP exposes project/asset/job operations and dispatches analysis/separation jobs
 ## Security boundary
 
 Current bootstrap authentication is a single shared API key, not per-user identity or project ownership. Local Compose storage is not production private storage. Before public deployment: add real user auth, ownership checks, private object storage and signed URLs, strict media validation, quotas, TLS, rate limits, audit events and secret management. Do not expose API/MCP ports publicly yet.
+
+
+## Arabic continuous-pitch descriptors
+
+The CPU analyzer keeps F0 estimates continuous and reports an exploratory `quarter_tone_frame_ratio`: the share of voiced frames within a configurable cents tolerance of a 50-cent offset from the nearest 12-TET semitone grid, referenced to A4=440 Hz. This is a signal descriptor only. It is not a maqam classifier and can be influenced by glides, vibrato, tuning drift, and pitch-tracking errors. It must not be used to label a performance's maqam without a separately evaluated model and expert-reviewed dataset.
