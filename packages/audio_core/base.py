@@ -28,6 +28,8 @@ class AudioAnalysisResult:
     vibrato_extent_cents: float | None = None
     vocal_phrases: list[dict[str, float | int]] = field(default_factory=list)
     pitch_event_candidates: list[dict[str, float | int]] = field(default_factory=list)
+    waveform_times_seconds: list[float] = field(default_factory=list)
+    waveform_rms: list[float] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
