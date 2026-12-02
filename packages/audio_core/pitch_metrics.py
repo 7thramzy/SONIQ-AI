@@ -78,11 +78,31 @@ def estimate_pitch_ornaments(
     pair_valid = valid[:-1] & valid[1:] & (np.diff(times) > 0)
     glide_ratio = None
     if np.any(pair_valid):
-        cents_per_second = (
+        all_cents_per_second = np.full(times.size - 1, np.nan)
+        all_cents_per_second[pair_valid] = (
             1200.0 * np.log2(values[1:][pair_valid] / values[:-1][pair_valid])
             / np.diff(times)[pair_valid]
         )
-        glide_ratio = float(np.mean(np.abs(cents_per_second) >= glide_threshold_cents_per_second))
+        moving = pair_valid & (np.abs(all_cents_per_second) >= glide_threshold_cents_per_second)
+        qualifying = np.zeros_like(moving, dtype=bool)
+        index = 0
+        while index < moving.size:
+            if not moving[index]:
+                index += 1
+                continue
+            direction = np.sign(all_cents_per_second[index])
+            end = index + 1
+            while (
+                end < moving.size
+                and moving[end]
+                and np.sign(all_cents_per_second[end]) == direction
+            ):
+                end += 1
+            run_duration = float(times[end] - times[index])
+            if run_duration >= 0.20:
+                qualifying[index:end] = True
+            index = end
+        glide_ratio = float(np.sum(qualifying) / np.sum(pair_valid))
 
     # Find the longest contiguous voiced run; never bridge unvoiced gaps.
     runs: list[tuple[int, int]] = []
