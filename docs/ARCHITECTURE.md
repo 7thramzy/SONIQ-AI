@@ -75,3 +75,8 @@ The analysis contract also exposes a sustained-direction glide-frame ratio and a
 ### Voiced phrase segmentation
 
 The analysis result includes up to 100 voiced-phrase intervals derived from the full-resolution F0 track. Short tracker dropouts (default <=180 ms) are merged into a phrase; longer unvoiced gaps split phrases, and segments shorter than 250 ms are omitted. Each interval includes start/end/duration, median F0 and 10th/90th percentile F0. This is voiced-activity segmentation only: it does not identify syllables, words, breaths with certainty, or musical note boundaries. The UI presents these intervals for manual inspection.
+
+
+### Stable pitch-region candidates
+
+The analysis contract exposes up to 200 `pitch_event_candidates`. The detector applies a short median filter to continuous F0 and emits regions with a low local cents-per-second slope for at least 120 ms by default. Rapid transitions and unvoiced frames are excluded; output includes timing, median Hz, pitch spread and median slope. These are stable-region candidates for human review, not note transcription, note-onset detection, syllable alignment or maqam identification. Thresholds require calibration on annotated Arabic vocal material.
