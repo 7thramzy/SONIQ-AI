@@ -41,7 +41,9 @@
 - [ ] Vocal/reference alignment and singing-specific evaluation.
 
 ## Phase 5 — Audio processing
-- [ ] Vocal cleanup and non-destructive effects chain.
+- [x] Reusable non-destructive DSP starter chain (high-pass, compressor, gain and optional peak normalization) with synthetic tests.
+- [ ] Expose approved processing settings through asynchronous jobs and render new versioned audio assets.
+- [ ] Vocal cleanup and non-destructive effects chain evaluated on real Arabic vocals.
 - [ ] Mix rendering and version comparison.
 - [ ] Mastering and export quality checks.
 
