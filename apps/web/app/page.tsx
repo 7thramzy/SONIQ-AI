@@ -1,17 +1,133 @@
 'use client';
 import { useState } from 'react';
+
 const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || 'http://localhost:8000';
-type Project={id:string;name:string}; type Asset={id:string;filename:string;size_bytes:number}; type Job={id:string;status:string;result_json?:string|null;error?:string|null};
-export default function Home(){
- const [name,setName]=useState('مشروعي الصوتي'); const [project,setProject]=useState<Project|null>(null); const [asset,setAsset]=useState<Asset|null>(null); const [job,setJob]=useState<Job|null>(null); const [file,setFile]=useState<File|null>(null); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
- async function call(path:string,init:RequestInit={}){const response=await fetch(API+path,init);if(!response.ok)throw new Error((await response.text())||('HTTP '+response.status));return response.json();}
- async function createProject(){setBusy(true);setError('');try{const p=await call('/v1/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});setProject(p);}catch(e){setError(String(e));}finally{setBusy(false);}}
- async function upload(){if(!project||!file)return;setBusy(true);setError('');try{const data=new FormData();data.append('file',file);const a=await call('/v1/projects/'+project.id+'/assets',{method:'POST',body:data});setAsset(a);}catch(e){setError(String(e));}finally{setBusy(false);}}
- async function analyze(){if(!project||!asset)return;setBusy(true);setError('');try{const j=await call('/v1/projects/'+project.id+'/assets/'+asset.id+'/analyze',{method:'POST'});setJob(j);const timer=setInterval(async()=>{try{const next=await call('/v1/jobs/'+j.id);setJob(next);if(['completed','failed'].includes(next.status))clearInterval(timer);}catch(e){clearInterval(timer);setError(String(e));}},2500);}catch(e){setError(String(e));}finally{setBusy(false);}}
- return <main className="shell"><header className="top"><div className="brand">SONIQ <span style={{color:'#a78bfa'}}>AI</span></div><span className="status">نسخة تأسيسية · Cloud-first</span></header>
- <section className="hero"><p className="muted">استوديو هندسة صوتية بالذكاء الاصطناعي</p><h1>صوتك، بإمكانات استوديو ذكي.</h1><p className="muted">مساحة عربية لتحليل الملفات الصوتية وتجهيز مسار عمل احترافي للمزج والمعالجة.</p></section>
- <section className="panel"><h2>١. أنشئ مشروعًا</h2><div className="row"><input className="field" value={name} onChange={e=>setName(e.target.value)} aria-label="اسم المشروع"/><button className="btn" onClick={createProject} disabled={busy||!name.trim()}>إنشاء المشروع</button></div>{project&&<p className="muted">المشروع: {project.name} · {project.id}</p>}</section>
- <section className="panel"><h2>٢. ارفع ملفًا صوتيًا</h2><div className="drop"><input type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.opus,audio/*" onChange={e=>setFile(e.target.files?.[0]||null)}/><p className="muted">WAV · MP3 · FLAC · M4A · AAC · OGG</p><button className="btn" onClick={upload} disabled={busy||!project||!file}>رفع الملف</button></div>{asset&&<p className="muted">{asset.filename} · {(asset.size_bytes/1024/1024).toFixed(2)} MB</p>}</section>
- <section className="panel"><h2>٣. تحليل الملف</h2><p className="muted">المرحلة الحالية تفحص بيانات الملف عبر FFprobe وتنفذ المهمة في Worker منفصل.</p><button className="btn" onClick={analyze} disabled={busy||!asset}>بدء التحليل</button>{job&&<div><p><span className="status">{job.status}</span> · Job {job.id}</p>{job.result_json&&<pre className="result">{JSON.stringify(JSON.parse(job.result_json),null,2)}</pre>}{job.error&&<p className="error">{job.error}</p>}</div>}</section>
- {error&&<p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer></main>;
+type Project = { id: string; name: string };
+type Asset = { id: string; filename: string; size_bytes: number };
+type Job = { id: string; status: string; result_json?: string | null; error?: string | null };
+type AnalysisFeatures = {
+  f0_contour_times_seconds?: number[];
+  f0_contour_hz?: (number | null)[];
+  f0_voiced_ratio?: number | null;
+  quarter_tone_frame_ratio?: number | null;
+  f0_min_hz?: number | null;
+  f0_max_hz?: number | null;
+  f0_median_hz?: number | null;
+  tempo_bpm?: number | null;
+  duration_seconds?: number;
+};
+type AnalysisPayload = { features?: AnalysisFeatures };
+
+function readAnalysis(job: Job | null): AnalysisFeatures | null {
+  if (!job?.result_json) return null;
+  try {
+    return (JSON.parse(job.result_json) as AnalysisPayload).features ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function pitchPath(features: AnalysisFeatures): string {
+  const times = features.f0_contour_times_seconds ?? [];
+  const values = features.f0_contour_hz ?? [];
+  const points = times.map((time, index) => ({ time, hz: values[index] }))
+    .filter((point): point is { time: number; hz: number } =>
+      Number.isFinite(point.time) && typeof point.hz === 'number' && Number.isFinite(point.hz) && point.hz > 0);
+  if (points.length < 2) return '';
+  const minTime = times[0] ?? 0;
+  const maxTime = times[times.length - 1] ?? minTime + 1;
+  const minHz = Math.min(...points.map(point => point.hz));
+  const maxHz = Math.max(...points.map(point => point.hz));
+  const timeSpan = Math.max(maxTime - minTime, 0.001);
+  const hzSpan = Math.max(maxHz - minHz, 1);
+  let path = '';
+  let drawing = false;
+  times.forEach((time, index) => {
+    const hz = values[index];
+    if (typeof hz !== 'number' || !Number.isFinite(hz) || hz <= 0) {
+      drawing = false;
+      return;
+    }
+    const x = 12 + ((time - minTime) / timeSpan) * 876;
+    const y = 164 - ((hz - minHz) / hzSpan) * 148;
+    path += `${drawing ? ' L' : ' M'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    drawing = true;
+  });
+  return path;
+}
+
+export default function Home() {
+  const [name, setName] = useState('مشروعي الصوتي');
+  const [project, setProject] = useState<Project | null>(null);
+  const [asset, setAsset] = useState<Asset | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const analysis = readAnalysis(job);
+  const contour = analysis ? pitchPath(analysis) : '';
+
+  async function call(path: string, init: RequestInit = {}) {
+    const response = await fetch(API + path, init);
+    if (!response.ok) throw new Error((await response.text()) || ('HTTP ' + response.status));
+    return response.json();
+  }
+
+  async function createProject() {
+    setBusy(true); setError('');
+    try {
+      const p = await call('/v1/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+      setProject(p);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function upload() {
+    if (!project || !file) return;
+    setBusy(true); setError('');
+    try {
+      const data = new FormData(); data.append('file', file);
+      const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
+      setAsset(a); setJob(null);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function analyze() {
+    if (!project || !asset) return;
+    setBusy(true); setError('');
+    try {
+      const j = await call('/v1/projects/' + project.id + '/assets/' + asset.id + '/analyze', { method: 'POST' });
+      setJob(j);
+      const timer = setInterval(async () => {
+        try {
+          const next = await call('/v1/jobs/' + j.id);
+          setJob(next);
+          if (['completed', 'failed'].includes(next.status)) clearInterval(timer);
+        } catch (e) { clearInterval(timer); setError(String(e)); }
+      }, 2500);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return <main className="shell">
+    <header className="top"><div className="brand">SONIQ <span style={{ color: '#a78bfa' }}>AI</span></div><span className="status">نسخة تأسيسية · Cloud-first</span></header>
+    <section className="hero"><p className="muted">استوديو هندسة صوتية بالذكاء الاصطناعي</p><h1>صوتك، بإمكانات استوديو ذكي.</h1><p className="muted">مساحة عربية لتحليل الملفات الصوتية وتجهيز مسار عمل احترافي للمزج والمعالجة.</p></section>
+    <section className="panel"><h2>١. أنشئ مشروعًا</h2><div className="row"><input className="field" value={name} onChange={e => setName(e.target.value)} aria-label="اسم المشروع" /><button className="btn" onClick={createProject} disabled={busy || !name.trim()}>إنشاء المشروع</button></div>{project && <p className="muted">المشروع: {project.name} · {project.id}</p>}</section>
+    <section className="panel"><h2>٢. ارفع ملفًا صوتيًا</h2><div className="drop"><input type="file" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.opus,audio/*" onChange={e => setFile(e.target.files?.[0] || null)} /><p className="muted">WAV · MP3 · FLAC · M4A · AAC · OGG</p><button className="btn" onClick={upload} disabled={busy || !project || !file}>رفع الملف</button></div>{asset && <p className="muted">{asset.filename} · {(asset.size_bytes / 1024 / 1024).toFixed(2)} MB</p>}</section>
+    <section className="panel"><h2>٣. تحليل الملف</h2><p className="muted">يفحص الملف ثم يحلل الإيقاع والطيف ومنحنى الطبقة الصوتية المستمر دون إجباره على نغمات متساوية المسافات.</p><button className="btn" onClick={analyze} disabled={busy || !asset}>بدء التحليل</button>
+      {job && <div><p><span className="status">{job.status}</span> · Job {job.id}</p>{analysis && <section className="pitch-panel" aria-label="تحليل الطبقة الصوتية">
+        <h3>منحنى الطبقة الصوتية (F0)</h3><p className="muted">التردد بالهرتز عبر الزمن · الفجوات تعني أن المتعقّب لم يكتشف صوتًا واضحًا في تلك الإطارات.</p>
+        {contour ? <svg className="pitch-chart" viewBox="0 0 900 180" role="img" aria-label="منحنى التردد الأساسي للصوت عبر الزمن"><path d="M12 16 H888 M12 90 H888 M12 164 H888" className="chart-grid" /><path d={contour} className="pitch-line" /></svg> : <p className="muted">لا توجد عينات F0 كافية لعرض المنحنى.</p>}
+        <div className="metrics">
+          <span>متوسط F0: {analysis.f0_median_hz ? analysis.f0_median_hz.toFixed(1) + ' Hz' : '—'}</span>
+          <span>تغطية الصوت: {analysis.f0_voiced_ratio != null ? (analysis.f0_voiced_ratio * 100).toFixed(1) + '%' : '—'}</span>
+          <span>إيقاع مقدّر: {analysis.tempo_bpm ? analysis.tempo_bpm.toFixed(1) + ' BPM' : '—'}</span>
+          <span>إطارات قريبة من ربع الصوت: {analysis.quarter_tone_frame_ratio != null ? (analysis.quarter_tone_frame_ratio * 100).toFixed(1) + '%' : '—'}</span>
+        </div>
+        <p className="muted">هذه مؤشرات استكشافية وليست تشخيصًا للمقام أو حكمًا على جودة الأداء.</p>
+      </section>}{job.result_json && <details><summary>عرض بيانات التحليل الخام</summary><pre className="result">{JSON.stringify(JSON.parse(job.result_json), null, 2)}</pre></details>}{job.error && <p className="error">{job.error}</p>}</div>}
+    </section>
+    {error && <p className="error">{error}</p>}<footer className="muted">SONIQ AI · نحافظ على الأصل وننشئ نتائج مستقلة.</footer>
+  </main>;
 }
