@@ -46,7 +46,7 @@
 - [x] Add API/worker integration tests and run a synthetic end-to-end audio render fixture in CI.
 - [ ] Validate render quality on consented real Arabic vocal recordings.
 - [ ] Vocal cleanup and non-destructive effects chain evaluated on real Arabic vocals.
-- [ ] Mix rendering and version comparison.
+- [x] Asynchronous stem mix rendering to a new WAV asset with source/stem provenance and bounded per-stem gain (version comparison remains open).
 - [ ] Mastering and export quality checks.
 
 ## Phase 6 — MCP and Studio workflows
@@ -55,8 +55,8 @@
 - [x] Authenticated original-audio preview and interval timeline for voiced phrases and stable-pitch candidates.
 - [x] Compact waveform-envelope visualization on the audio preview timeline.
 - [x] Original-versus-processed A/B playback in the web studio.
-- [ ] Stem mixer and mix-plan editor (initial per-stem audition, gain, mute and solo controls are implemented; synchronized playback, durable mix plans and mixdown export remain).
-- [ ] Version history and export UI.
+- [ ] Stem mixer and mix-plan editor (per-stem audition, gain, mute and solo controls plus asynchronous WAV mixdown are implemented; each mix job stores its settings snapshot, while reusable editable mix plans and synchronized playback remain).
+- [ ] Version history and export UI (recent job history and mixdown WAV download are implemented; asset-version browsing, restore and export profiles remain).
 
 ## Release gates
 A feature is not marked complete until automated tests pass and a representative real audio fixture has been processed end-to-end. Never label a stub or mocked adapter as working audio processing.
