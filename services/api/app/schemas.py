@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
 
 
@@ -56,14 +56,13 @@ class AudioMixRequest(BaseModel):
     stems: list[MixStemInput] = Field(min_length=2, max_length=16)
     peak_target_dbfs: float | None = Field(default=-1.0, ge=-24, le=0)
 
-    @classmethod
-    def model_validate(cls, obj, *args, **kwargs):
-        payload = super().model_validate(obj, *args, **kwargs)
-        ids = [stem.asset_id for stem in payload.stems]
+    @model_validator(mode="after")
+    def validate_mix(self):
+        ids = [stem.asset_id for stem in self.stems]
         if len(ids) != len(set(ids)):
             raise ValueError("Each stem asset may appear only once in a mix")
-        if payload.source_asset_id in ids:
+        if self.source_asset_id in ids:
             raise ValueError("The source asset cannot also be used as a stem")
-        if all(stem.muted for stem in payload.stems):
+        if all(stem.muted for stem in self.stems):
             raise ValueError("At least one stem must be audible")
-        return payload
+        return self
