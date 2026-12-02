@@ -90,3 +90,8 @@ The API exposes `GET /v1/projects/{project_id}/assets/{asset_id}/content` behind
 ### Compact waveform envelope
 
 The analysis contract includes up to 1,200 RMS envelope samples with matching timestamps. The web studio renders this as a bounded waveform overview above the voiced-phrase and pitch-region lanes. It is a visual amplitude envelope, not a sample-accurate editor or spectrogram; the original audio remains separately playable.
+
+
+## Non-destructive DSP starter
+
+`packages/audio_core/processing.py` provides a pure array-in/array-out starter chain with optional high-pass filtering, an envelope-following compressor, makeup gain and explicit peak normalization. It returns a new array and does not mutate the source. It is not yet exposed as an API/MCP render job, has no persistent versioned output workflow, and has not been tuned against real Arabic vocal material. Any production workflow must retain the immutable source and store every render with its settings and provenance.
