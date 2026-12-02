@@ -4,7 +4,7 @@ import { useState } from 'react';
 const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || 'http://localhost:8000';
 type Project = { id: string; name: string };
 type Asset = { id: string; filename: string; size_bytes: number };
-type Job = { id: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
+type Job = { id: string; kind?: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
 type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
 type MixResult = { output_asset_id?: string; output_filename?: string; stem_asset_ids?: string[]; duration_seconds?: number; format?: string };
 type AnalysisFeatures = {
