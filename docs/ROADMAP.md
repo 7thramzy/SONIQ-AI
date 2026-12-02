@@ -31,8 +31,8 @@
 - [ ] Job cancellation, retry policy, idempotency and audit log.
 
 ## Phase 4 — Arabic-aware audio intelligence
-- [ ] Continuous F0 curves and pitch visualization.
-- [ ] Quarter-tone interval analysis and vocal ornamentation features.
+- [x] Bounded continuous F0 contour and voiced-frame ratio in the analysis contract.\n- [ ] Pitch visualization in the web studio.
+- [x] Exploratory quarter-tone frame-ratio descriptor (not a maqam classifier).\n- [ ] Glide, vibrato and vocal-ornamentation descriptors with real-vocal evaluation.
 - [ ] Maqam model with confidence, uncertainty and expert-reviewed dataset.
 - [ ] Vocal/reference alignment and singing-specific evaluation.
 
