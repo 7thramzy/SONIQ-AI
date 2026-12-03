@@ -27,6 +27,17 @@ app = FastAPI(
     version="0.4.0",
     description="Arabic-first cloud audio engineering backend",
 )
+AUDIO_CONTENT_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+}
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -88,8 +99,8 @@ def create_upload_intent(project_id: str, payload: UploadIntentCreate, db: Sessi
     if not 30 <= settings.object_storage_presign_expires_seconds <= 900:
         raise HTTPException(500, "Presigned upload expiry must be between 30 and 900 seconds")
     upload_id = str(uuid.uuid4())
-    stored_name = f"uploads/{upload_id}{suffix}"
-    content_type = payload.content_type or "application/octet-stream"
+    stored_name = f"incoming/{upload_id}{suffix}"
+    content_type = AUDIO_CONTENT_TYPES[suffix]
     try:
         upload_url = storage.create_presigned_upload_url(project_id, stored_name, content_type)
     except Exception as exc:
@@ -117,23 +128,24 @@ def finalize_direct_upload(project_id: str, payload: UploadFinalize, db: Session
     suffix = Path(payload.filename).suffix.lower()
     if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
         raise HTTPException(415, "Unsupported audio extension")
-    stored_name = f"uploads/{upload_id}{suffix}"
+    incoming_name = f"incoming/{upload_id}{suffix}"
+    stored_name = f"original/{upload_id}{suffix}"
     try:
-        size = storage.object_size(project_id, stored_name)
+        size = storage.object_size(project_id, incoming_name)
     except Exception as exc:
         raise HTTPException(404, "Uploaded object was not found or is unavailable") from exc
     if size <= 0 or size > settings.max_upload_mb * 1024 * 1024:
-        storage.delete(project_id, stored_name)
+        storage.delete(project_id, incoming_name)
         raise HTTPException(413 if size > 0 else 400, "Uploaded file is empty or exceeds configured size limit")
     target = None
     try:
         with tempfile.NamedTemporaryFile(prefix="soniq-finalize-", suffix=suffix, delete=False) as temp:
             target = Path(temp.name)
-        storage.download_to_path(project_id, stored_name, target)
+        storage.download_to_path(project_id, incoming_name, target)
         try:
             inspect_audio(target, settings.max_audio_duration_seconds)
         except AudioValidationError as exc:
-            storage.delete(project_id, stored_name)
+            storage.delete(project_id, incoming_name)
             message = str(exc)
             status_code = 413 if "exceeds configured duration limit" in message else 415
             raise HTTPException(status_code, message) from exc
@@ -144,8 +156,9 @@ def finalize_direct_upload(project_id: str, payload: UploadFinalize, db: Session
     finally:
         if target is not None:
             target.unlink(missing_ok=True)
+    storage.promote_object(project_id, incoming_name, stored_name)
     asset = Asset(project_id=project_id, filename=Path(payload.filename).name[:255],
-                  stored_name=stored_name, content_type=payload.content_type or "application/octet-stream",
+                  stored_name=stored_name, content_type=AUDIO_CONTENT_TYPES[suffix],
                   size_bytes=size)
     try:
         db.add(asset)
@@ -210,7 +223,7 @@ async def upload_asset(
         project_id=project_id,
         filename=Path(file.filename or stored).name[:255],
         stored_name=stored,
-        content_type=file.content_type or "application/octet-stream",
+        content_type=AUDIO_CONTENT_TYPES[suffix],
         size_bytes=size,
     )
     db.add(asset)
