@@ -68,3 +68,15 @@ class AudioMixRequest(BaseModel):
         if all(stem.muted for stem in self.stems):
             raise ValueError("At least one stem must be audible")
         return self
+
+
+class UploadIntentCreate(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(default="application/octet-stream", max_length=120)
+    size_bytes: int = Field(gt=0)
+
+
+class UploadFinalize(BaseModel):
+    upload_id: str = Field(min_length=36, max_length=36)
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str = Field(default="application/octet-stream", max_length=120)
