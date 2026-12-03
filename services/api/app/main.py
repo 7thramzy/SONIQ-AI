@@ -3,7 +3,7 @@ from pathlib import Path
 
 import redis
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -15,9 +15,11 @@ from .models import Asset, Job, Project
 from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
 from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
+from .storage import storage
 
 Base.metadata.create_all(bind=engine)
-Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+if settings.object_storage_backend == 'local':
+    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="SONIQ AI API",
@@ -85,18 +87,18 @@ async def upload_asset(
     if settings.max_upload_mb <= 0 or settings.max_audio_duration_seconds <= 0:
         raise HTTPException(500, "Upload limits are not configured correctly")
 
-    folder = Path(settings.storage_dir) / project_id
-    folder.mkdir(parents=True, exist_ok=True)
+    import tempfile
     stored = str(uuid.uuid4()) + suffix
-    target = folder / stored
     size = 0
+    target = None
     try:
-        with target.open("wb") as out:
+        with tempfile.NamedTemporaryFile(prefix="soniq-upload-", suffix=suffix, delete=False) as temp:
+            target = Path(temp.name)
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > settings.max_upload_mb * 1024 * 1024:
                     raise HTTPException(413, "Upload exceeds configured size limit")
-                out.write(chunk)
+                temp.write(chunk)
         if size == 0:
             raise HTTPException(400, "Uploaded file is empty")
         try:
@@ -105,11 +107,15 @@ async def upload_asset(
             message = str(exc)
             status_code = 413 if "exceeds configured duration limit" in message else 415
             raise HTTPException(status_code, message) from exc
+        storage.put_file(target, project_id, stored)
     except Exception:
-        target.unlink(missing_ok=True)
+        if target is not None:
+            target.unlink(missing_ok=True)
         raise
     finally:
         await file.close()
+        if target is not None:
+            target.unlink(missing_ok=True)
 
     asset = Asset(
         project_id=project_id,
@@ -144,16 +150,14 @@ def get_asset_content(project_id: str, asset_id: str, db: Session = Depends(get_
     asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
     if not asset:
         raise HTTPException(404, "Asset not found in project")
-    project_root = (Path(settings.storage_dir).resolve() / project_id).resolve()
-    target = (project_root / asset.stored_name).resolve()
-    if project_root not in target.parents or not target.is_file():
+    try:
+        return StreamingResponse(
+            storage.iter_file(project_id, asset.stored_name),
+            media_type=asset.content_type,
+            headers={"Content-Disposition": f'inline; filename="{asset.filename}"'},
+        )
+    except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Stored audio asset is unavailable")
-    return FileResponse(
-        target,
-        media_type=asset.content_type,
-        filename=asset.filename,
-        content_disposition_type="inline",
-    )
 
 
 @app.post(
