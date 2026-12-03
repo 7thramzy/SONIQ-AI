@@ -78,5 +78,6 @@ class UploadIntentCreate(BaseModel):
 
 class UploadFinalize(BaseModel):
     upload_id: str = Field(min_length=36, max_length=36)
+    size_bytes: int = Field(gt=0)
     filename: str = Field(min_length=1, max_length=255)
     content_type: str = Field(default="application/octet-stream", max_length=120)
