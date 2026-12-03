@@ -33,6 +33,7 @@ Configure these secrets/environment variables for Preview and Production:
 - `API_KEY`: long random application API key.
 - `SONIQ_MCP_TOKEN`: set to the same secret as `API_KEY`. The public MCP endpoint
   requires this Bearer token, then uses it when calling the protected API.
+- `OBJECT_STORAGE_BACKEND=s3` and the `OBJECT_STORAGE_*` variables documented in [R2 object storage](./R2_OBJECT_STORAGE.md) when enabling private R2 storage.
 - `MAX_UPLOAD_MB` and `MAX_AUDIO_DURATION_SECONDS`: optional application
   limits; defaults are 250 MB and 900 seconds.
 
@@ -55,18 +56,9 @@ Function request.
 
 ## Important production-readiness limitation
 
-The current API writes uploaded audio and rendered WAV files to
-`STORAGE_DIR` (default `/data`). That is local filesystem storage, not durable
-object storage. A Vercel container's local filesystem must not be treated as
-persistent storage across deployments or instance replacement.
+The API now supports a private S3-compatible object-storage adapter, including Cloudflare R2. Configure the same `OBJECT_STORAGE_*` settings in the API and both workers; see [R2 object storage](./R2_OBJECT_STORAGE.md). Local storage remains the default for development.
 
-Therefore this PR configures the multi-service routing and MCP/API connection,
-but it does **not** make audio uploads production-safe yet. Before using real
-user audio in production, implement and test an object-storage adapter (for
-example private S3-compatible storage or Vercel Blob with direct browser
-uploads and signed access), then configure both workers to read/write the same
-objects. Until then, use the deployment only for route/health validation with
-nonessential test data.
+The current browser still sends multipart uploads through FastAPI. This can encounter Vercel request-body limits for large audio. A direct-to-R2 presigned upload/finalize flow is still required before large production uploads are enabled. Until then, use small nonessential test files for route validation.
 
 Also note that Vercel Functions have request-body limits; direct-to-object-
 storage uploads are the appropriate design for audio files rather than
