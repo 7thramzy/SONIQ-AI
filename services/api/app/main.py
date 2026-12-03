@@ -1,4 +1,5 @@
 import uuid
+import tempfile
 from pathlib import Path
 
 import redis
@@ -12,7 +13,7 @@ from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
 from .models import Asset, Job, Project
-from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut, UploadIntentCreate, UploadFinalize
 from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
 from .storage import storage
@@ -67,6 +68,94 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
 def list_projects(db: Session = Depends(get_db)):
     return db.query(Project).order_by(Project.created_at.desc()).all()
 
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/upload-intents",
+    dependencies=[Depends(require_api_key)],
+)
+def create_upload_intent(project_id: str, payload: UploadIntentCreate, db: Session = Depends(get_db)):
+    """Create a short-lived, object-scoped R2 PUT URL."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    if not storage.is_remote:
+        raise HTTPException(409, "Direct uploads require S3-compatible object storage")
+    suffix = Path(payload.filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
+        raise HTTPException(415, "Unsupported audio extension")
+    if settings.max_upload_mb <= 0 or payload.size_bytes > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, "Upload exceeds configured size limit")
+    if not 30 <= settings.object_storage_presign_expires_seconds <= 900:
+        raise HTTPException(500, "Presigned upload expiry must be between 30 and 900 seconds")
+    upload_id = str(uuid.uuid4())
+    stored_name = f"uploads/{upload_id}{suffix}"
+    content_type = payload.content_type or "application/octet-stream"
+    try:
+        upload_url = storage.create_presigned_upload_url(project_id, stored_name, content_type)
+    except Exception as exc:
+        raise HTTPException(503, "Object storage could not create an upload URL") from exc
+    return {"upload_id": upload_id, "upload_url": upload_url,
+            "headers": {"Content-Type": content_type},
+            "expires_in": settings.object_storage_presign_expires_seconds}
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/finalize",
+    response_model=AssetOut,
+    dependencies=[Depends(require_api_key)],
+)
+def finalize_direct_upload(project_id: str, payload: UploadFinalize, db: Session = Depends(get_db)):
+    """Verify, inspect, and register an object uploaded directly to private R2."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    if not storage.is_remote:
+        raise HTTPException(409, "Direct uploads require S3-compatible object storage")
+    try:
+        upload_id = str(uuid.UUID(payload.upload_id))
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid upload identifier") from exc
+    suffix = Path(payload.filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
+        raise HTTPException(415, "Unsupported audio extension")
+    stored_name = f"uploads/{upload_id}{suffix}"
+    try:
+        size = storage.object_size(project_id, stored_name)
+    except Exception as exc:
+        raise HTTPException(404, "Uploaded object was not found or is unavailable") from exc
+    if size <= 0 or size > settings.max_upload_mb * 1024 * 1024:
+        storage.delete(project_id, stored_name)
+        raise HTTPException(413 if size > 0 else 400, "Uploaded file is empty or exceeds configured size limit")
+    target = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="soniq-finalize-", suffix=suffix, delete=False) as temp:
+            target = Path(temp.name)
+        storage.download_to_path(project_id, stored_name, target)
+        try:
+            inspect_audio(target, settings.max_audio_duration_seconds)
+        except AudioValidationError as exc:
+            storage.delete(project_id, stored_name)
+            message = str(exc)
+            status_code = 413 if "exceeds configured duration limit" in message else 415
+            raise HTTPException(status_code, message) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Uploaded object could not be validated") from exc
+    finally:
+        if target is not None:
+            target.unlink(missing_ok=True)
+    asset = Asset(project_id=project_id, filename=Path(payload.filename).name[:255],
+                  stored_name=stored_name, content_type=payload.content_type or "application/octet-stream",
+                  size_bytes=size)
+    try:
+        db.add(asset)
+        db.commit()
+        db.refresh(asset)
+    except Exception:
+        db.rollback()
+        storage.delete(project_id, stored_name)
+        raise
+    return asset
 
 @app.post(
     "/v1/projects/{project_id}/assets",
