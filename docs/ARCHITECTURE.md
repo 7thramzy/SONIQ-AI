@@ -20,7 +20,7 @@ Batch jobs ┘          ▲              │                          │
 - Analysis worker: lightweight CPU analysis.
 - Separation worker: optional isolated CPU worker on its own Celery queue.
 - Audio core: replaceable analysis and separation adapters with stable input/output contracts.
-- Storage/queue: PostgreSQL metadata, shared audio volume for local development, Redis-backed Celery jobs, persistent model cache volume. Production object storage is still pending.
+- Storage/queue: PostgreSQL metadata, shared audio volume for local development, Redis-backed Celery jobs, persistent model cache volume, and an implemented S3-compatible private object-storage adapter with presigned direct uploads. Production bucket configuration, operational validation, and signed download delivery remain deployment gates.
 
 ## Reusable audio components
 
@@ -58,7 +58,7 @@ MCP exposes project/asset/job operations and dispatches analysis/separation jobs
 
 Protected API routes now fail closed: if `API_KEY` is missing, requests receive HTTP 503 instead of silently bypassing authentication; malformed or incorrect bearer credentials receive HTTP 401. The shared secret is compared with constant-time comparison. The API, MCP and web ports in the local Compose configuration bind to loopback only. Health and readiness probes remain unauthenticated for container orchestration.
 
-This is still a single-operator bootstrap, not multi-user authentication or project ownership. Local Compose storage is not production private storage. Before public deployment: add real user auth, ownership checks, private object storage and signed URLs, malware scanning, per-user quotas, rate limits, audit events, TLS, backup/restore testing and secret rotation. See `docs/SECURITY.md`. Do not expose API/MCP ports publicly yet.
+This is still a single-operator bootstrap, not multi-user authentication or project ownership. Local Compose storage is not production private storage. Before public deployment: add real user auth and ownership checks, configure and validate a private object-storage bucket and signed download delivery, add malware scanning, per-user quotas, rate limits, audit events, TLS, backup/restore testing and secret rotation. See `docs/SECURITY.md`. Do not expose API/MCP ports publicly yet.
 
 ## Arabic continuous-pitch descriptors
 
