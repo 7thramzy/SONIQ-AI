@@ -56,9 +56,7 @@ Function request.
 
 ## Important production-readiness limitation
 
-The API now supports a private S3-compatible object-storage adapter, including Cloudflare R2. Configure the same `OBJECT_STORAGE_*` settings in the API and both workers; see [R2 object storage](./R2_OBJECT_STORAGE.md). Local storage remains the default for development.
-
-The current browser still sends multipart uploads through FastAPI. This can encounter Vercel request-body limits for large audio. A direct-to-R2 presigned upload/finalize flow is still required before large production uploads are enabled. Until then, use small nonessential test files for route validation.
+The API and browser now support private Cloudflare R2 uploads. With `OBJECT_STORAGE_BACKEND=s3`, the browser uploads directly to R2 using a short-lived, object-scoped URL; the API validates and promotes the object before creating its asset record. Configure the same `OBJECT_STORAGE_*` settings in the API and both workers; see [R2 object storage](./R2_OBJECT_STORAGE.md). Local storage remains the default for development. Configure the bucket CORS policy for the exact web origin.
 
 Also note that Vercel Functions have request-body limits; direct-to-object-
 storage uploads are the appropriate design for audio files rather than
