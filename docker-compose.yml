@@ -26,6 +26,7 @@ services:
       DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting SONIQ AI}@postgres:5432/soniq
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
+      PORT: 8000
       API_KEY: ${API_KEY:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
       MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}

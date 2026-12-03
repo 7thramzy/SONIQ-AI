@@ -2,8 +2,12 @@ import os
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-API_URL = os.getenv('SONIQ_API_URL', 'http://api:8000').rstrip('/')
-TOKEN = os.getenv('SONIQ_MCP_TOKEN', '')
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+# Vercel injects SONIQ_API_URL through the service binding. Keep the Docker
+# hostname only as a local Compose fallback; never silently use it in Vercel.
+API_URL = os.getenv("SONIQ_API_URL") or ("" if IS_VERCEL else "http://api:8000")
+API_URL = API_URL.rstrip("/")
+TOKEN = os.getenv("SONIQ_MCP_TOKEN", "")
 mcp = FastMCP('SONIQ AI Audio Studio')
 
 
@@ -12,6 +16,10 @@ def headers():
 
 
 async def request(method: str, path: str, **kwargs):
+    if not API_URL:
+        raise RuntimeError("SONIQ_API_URL is required; configure the Vercel API service binding")
+    if IS_VERCEL and not TOKEN:
+        raise RuntimeError("SONIQ_MCP_TOKEN must be configured for the deployed MCP service")
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.request(method, API_URL + path, headers=headers(), **kwargs)
         response.raise_for_status()
