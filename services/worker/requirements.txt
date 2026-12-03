@@ -1,0 +1,10 @@
+# Runtime dependencies for the Celery worker (no HTTP server packages).
+# Keep versions aligned with services/api/requirements.txt.
+sqlalchemy==2.0.40
+psycopg[binary]==3.2.9
+pydantic-settings==2.9.1
+celery[redis]==5.5.2
+librosa==0.11.0
+scipy==1.15.3
+soundfile==0.13.1
+boto3==1.38.32
