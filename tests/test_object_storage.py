@@ -82,12 +82,11 @@ def test_presigned_upload_is_scoped_to_object_and_content_type(tmp_path, monkeyp
             return {"ContentLength": 1234}
     adapter._client = FakeS3()
 
-    url = adapter.create_presigned_upload_url("project-3", "incoming/abc.wav", "audio/wav", 1234)
+    url = adapter.create_presigned_upload_url("project-3", "incoming/abc.wav", "audio/wav")
     assert url.endswith("/signed")
     assert calls["operation"] == "put_object"
     assert calls["params"]["Key"] == "project-3/incoming/abc.wav"
     assert calls["params"]["ContentType"] == "audio/wav"
-    assert calls["params"]["ContentLength"] == 1234
     assert calls["expires"] == 300
     assert adapter.object_size("project-3", "uploads/abc.wav") == 1234
 
