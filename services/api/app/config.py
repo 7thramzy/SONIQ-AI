@@ -5,6 +5,12 @@ class Settings(BaseSettings):
     database_url: str = 'sqlite:///./soniq.db'
     redis_url: str = 'redis://localhost:6379/0'
     storage_dir: str = '/data'
+    object_storage_backend: str = 'local'
+    object_storage_endpoint_url: str = ''
+    object_storage_bucket: str = ''
+    object_storage_access_key_id: str = ''
+    object_storage_secret_access_key: str = ''
+    object_storage_region: str = 'auto'
     api_key: str = ''
     max_upload_mb: int = 250
     max_audio_duration_seconds: int = 900
