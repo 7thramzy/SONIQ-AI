@@ -1,0 +1,88 @@
+"""Private local or S3-compatible object storage (Cloudflare R2 supported)."""
+from __future__ import annotations
+from pathlib import Path, PurePosixPath
+from typing import Iterator
+import shutil
+from .config import settings
+
+def _safe_key(project_id: str, stored_name: str) -> str:
+    project, relative = PurePosixPath(project_id), PurePosixPath(stored_name)
+    if not project_id or not stored_name or project.is_absolute() or relative.is_absolute() or ".." in project.parts or ".." in relative.parts:
+        raise ValueError("Invalid object storage key")
+    return (project / relative).as_posix()
+
+class ObjectStorage:
+    def __init__(self) -> None:
+        self._client = None
+        if settings.object_storage_backend == "s3":
+            required = (settings.object_storage_endpoint_url, settings.object_storage_bucket, settings.object_storage_access_key_id, settings.object_storage_secret_access_key)
+            if not all(required):
+                raise RuntimeError("S3-compatible object storage is missing required configuration")
+            import boto3
+            self._client = boto3.client("s3", endpoint_url=settings.object_storage_endpoint_url,
+                aws_access_key_id=settings.object_storage_access_key_id,
+                aws_secret_access_key=settings.object_storage_secret_access_key,
+                region_name=settings.object_storage_region)
+        elif settings.object_storage_backend != "local":
+            raise RuntimeError("OBJECT_STORAGE_BACKEND must be 'local' or 's3'")
+
+    @property
+    def is_remote(self) -> bool:
+        return self._client is not None
+
+    def put_file(self, source: Path, project_id: str, stored_name: str) -> None:
+        key = _safe_key(project_id, stored_name)
+        if self._client:
+            self._client.upload_file(str(source), settings.object_storage_bucket, key)
+            return
+        destination = (Path(settings.storage_dir).resolve() / project_id / stored_name).resolve()
+        root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+        if root not in destination.parents:
+            raise ValueError("Local storage path escaped project directory")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if source.resolve() != destination:
+            shutil.copy2(source, destination)
+
+    def download_to_path(self, project_id: str, stored_name: str, destination: Path) -> Path:
+        key = _safe_key(project_id, stored_name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if self._client:
+            self._client.download_file(settings.object_storage_bucket, key, str(destination))
+        else:
+            source = (Path(settings.storage_dir).resolve() / project_id / stored_name).resolve()
+            root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+            if root not in source.parents or not source.is_file():
+                raise FileNotFoundError("Stored audio asset is unavailable")
+            if source != destination.resolve():
+                shutil.copy2(source, destination)
+        return destination
+
+    def iter_file(self, project_id: str, stored_name: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
+        key = _safe_key(project_id, stored_name)
+        if self._client:
+            body = self._client.get_object(Bucket=settings.object_storage_bucket, Key=key)["Body"]
+            try:
+                while chunk := body.read(chunk_size):
+                    yield chunk
+            finally:
+                body.close()
+            return
+        source = (Path(settings.storage_dir).resolve() / project_id / stored_name).resolve()
+        root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+        if root not in source.parents or not source.is_file():
+            raise FileNotFoundError("Stored audio asset is unavailable")
+        with source.open("rb") as stream:
+            while chunk := stream.read(chunk_size):
+                yield chunk
+
+    def delete(self, project_id: str, stored_name: str) -> None:
+        key = _safe_key(project_id, stored_name)
+        if self._client:
+            self._client.delete_object(Bucket=settings.object_storage_bucket, Key=key)
+        else:
+            path = (Path(settings.storage_dir).resolve() / project_id / stored_name).resolve()
+            root = (Path(settings.storage_dir).resolve() / project_id).resolve()
+            if root in path.parents:
+                path.unlink(missing_ok=True)
+
+storage = ObjectStorage()
