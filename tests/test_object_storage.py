@@ -89,3 +89,24 @@ def test_presigned_upload_is_scoped_to_object_and_content_type(tmp_path, monkeyp
     assert calls["params"]["ContentType"] == "audio/wav"
     assert calls["expires"] == 300
     assert adapter.object_size("project-3", "uploads/abc.wav") == 1234
+
+
+def test_promote_moves_presigned_object_to_immutable_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage_module.settings, "object_storage_backend", "s3")
+    monkeypatch.setattr(storage_module.settings, "object_storage_endpoint_url", "https://account.r2.cloudflarestorage.com")
+    monkeypatch.setattr(storage_module.settings, "object_storage_bucket", "soniq-private")
+    monkeypatch.setattr(storage_module.settings, "object_storage_access_key_id", "test-access")
+    monkeypatch.setattr(storage_module.settings, "object_storage_secret_access_key", "test-secret")
+    monkeypatch.setattr(storage_module.settings, "object_storage_region", "auto")
+    adapter = ObjectStorage()
+    class FakeS3:
+        def __init__(self): self.calls = []
+        def copy_object(self, **kwargs): self.calls.append(("copy", kwargs))
+        def delete_object(self, **kwargs): self.calls.append(("delete", kwargs))
+    fake = FakeS3()
+    adapter._client = fake
+    adapter.promote_object("project-4", "incoming/id.wav", "original/id.wav")
+    assert fake.calls[0][0] == "copy"
+    assert fake.calls[0][1]["CopySource"]["Key"] == "project-4/incoming/id.wav"
+    assert fake.calls[0][1]["Key"] == "project-4/original/id.wav"
+    assert fake.calls[1][0] == "delete"
