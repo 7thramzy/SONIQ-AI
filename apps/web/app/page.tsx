@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 
-const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || 'http://localhost:8000';
+const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || '/api';
 type Project = { id: string; name: string };
 type Asset = { id: string; filename: string; size_bytes: number };
 type Job = { id: string; kind?: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
