@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import SessionLocal
 from .models import Job, Asset
+from .storage import storage
 from audio_core import (
     AudioProcessingSettings,
     LibrosaAudioAnalyzer,
@@ -39,7 +40,17 @@ def _asset_path(asset: Asset) -> Path:
     path = (root / asset.project_id / asset.stored_name).resolve()
     if root / asset.project_id not in path.parents:
         raise ValueError("Asset path escaped project storage")
+    if storage.is_remote and not path.is_file():
+        storage.download_to_path(asset.project_id, asset.stored_name, path)
+    if not path.is_file():
+        raise FileNotFoundError("Stored audio asset is unavailable")
     return path
+
+
+def _persist_output(project_id: str, project_root: Path, output_path: Path) -> str:
+    relative = output_path.resolve().relative_to(project_root.resolve()).as_posix()
+    storage.put_file(output_path, project_id, relative)
+    return relative
 
 
 @celery.task(name='soniq.analyze_asset')
@@ -133,7 +144,7 @@ def process_asset(job_id: str):
         output_path = output_dir / f'{uuid.uuid4().hex}.wav'
         sf.write(output_path, processed, int(sample_rate), format='WAV', subtype='PCM_24')
 
-        relative = output_path.relative_to(project_root).as_posix()
+        relative = _persist_output(asset.project_id, project_root, output_path)
         rendered = Asset(
             project_id=asset.project_id,
             filename=f'{Path(asset.filename).stem[:180]}_processed.wav',
@@ -243,7 +254,7 @@ def mixdown_assets(job_id: str):
         output_path = output_dir / 'mixdown.wav'
         sf.write(output_path, mixed.T, sample_rate, format='WAV', subtype='PCM_24')
 
-        relative = output_path.relative_to(project_root).as_posix()
+        relative = _persist_output(job.project_id, project_root, output_path)
         rendered = db.query(Asset).filter_by(
             project_id=job.project_id, stored_name=relative
         ).first()
@@ -330,11 +341,11 @@ def separate_asset(job_id: str):
                 or output_path.stat().st_size == 0
             ):
                 raise ValueError("Separator returned an invalid output artifact")
-            relative = output_path.relative_to(project_root)
+            relative = _persist_output(asset.project_id, project_root, output_path)
             stem_asset = Asset(
                 project_id=asset.project_id,
                 filename=output_path.name[:255],
-                stored_name=relative.as_posix(),
+                stored_name=relative,
                 content_type='audio/wav',
                 size_bytes=output_path.stat().st_size,
             )

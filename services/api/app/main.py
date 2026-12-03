@@ -1,9 +1,10 @@
 import uuid
+import tempfile
 from pathlib import Path
 
 import redis
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -12,18 +13,31 @@ from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
 from .models import Asset, Job, Project
-from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut, UploadIntentCreate, UploadFinalize
 from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
+from .storage import storage
 
 Base.metadata.create_all(bind=engine)
-Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+if settings.object_storage_backend == 'local':
+    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="SONIQ AI API",
     version="0.4.0",
     description="Arabic-first cloud audio engineering backend",
 )
+AUDIO_CONTENT_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+}
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -66,6 +80,96 @@ def list_projects(db: Session = Depends(get_db)):
     return db.query(Project).order_by(Project.created_at.desc()).all()
 
 
+
+@app.post(
+    "/v1/projects/{project_id}/assets/upload-intents",
+    dependencies=[Depends(require_api_key)],
+)
+def create_upload_intent(project_id: str, payload: UploadIntentCreate, db: Session = Depends(get_db)):
+    """Create a short-lived, object-scoped R2 PUT URL."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    if not storage.is_remote:
+        raise HTTPException(409, "Direct uploads require S3-compatible object storage")
+    suffix = Path(payload.filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
+        raise HTTPException(415, "Unsupported audio extension")
+    if settings.max_upload_mb <= 0 or payload.size_bytes > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, "Upload exceeds configured size limit")
+    if not 30 <= settings.object_storage_presign_expires_seconds <= 900:
+        raise HTTPException(500, "Presigned upload expiry must be between 30 and 900 seconds")
+    upload_id = str(uuid.uuid4())
+    stored_name = f"incoming/{upload_id}{suffix}"
+    content_type = AUDIO_CONTENT_TYPES[suffix]
+    try:
+        upload_url = storage.create_presigned_upload_url(project_id, stored_name, content_type, payload.size_bytes)
+    except Exception as exc:
+        raise HTTPException(503, "Object storage could not create an upload URL") from exc
+    return {"upload_id": upload_id, "upload_url": upload_url,
+            "headers": {"Content-Type": content_type},
+            "expires_in": settings.object_storage_presign_expires_seconds}
+
+
+@app.post(
+    "/v1/projects/{project_id}/assets/finalize",
+    response_model=AssetOut,
+    dependencies=[Depends(require_api_key)],
+)
+def finalize_direct_upload(project_id: str, payload: UploadFinalize, db: Session = Depends(get_db)):
+    """Verify, inspect, and register an object uploaded directly to private R2."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    if not storage.is_remote:
+        raise HTTPException(409, "Direct uploads require S3-compatible object storage")
+    try:
+        upload_id = str(uuid.UUID(payload.upload_id))
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid upload identifier") from exc
+    suffix = Path(payload.filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus"}:
+        raise HTTPException(415, "Unsupported audio extension")
+    incoming_name = f"incoming/{upload_id}{suffix}"
+    stored_name = f"original/{upload_id}{suffix}"
+    try:
+        size = storage.object_size(project_id, incoming_name)
+    except Exception as exc:
+        raise HTTPException(404, "Uploaded object was not found or is unavailable") from exc
+    if size != payload.size_bytes or size > settings.max_upload_mb * 1024 * 1024:
+        storage.delete(project_id, incoming_name)
+        raise HTTPException(413 if size > settings.max_upload_mb * 1024 * 1024 else 400, "Uploaded size does not match the declared size or exceeds the configured limit")
+    target = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="soniq-finalize-", suffix=suffix, delete=False) as temp:
+            target = Path(temp.name)
+        storage.download_to_path(project_id, incoming_name, target)
+        try:
+            inspect_audio(target, settings.max_audio_duration_seconds)
+        except AudioValidationError as exc:
+            storage.delete(project_id, incoming_name)
+            message = str(exc)
+            status_code = 413 if "exceeds configured duration limit" in message else 415
+            raise HTTPException(status_code, message) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Uploaded object could not be validated") from exc
+    finally:
+        if target is not None:
+            target.unlink(missing_ok=True)
+    storage.promote_object(project_id, incoming_name, stored_name)
+    asset = Asset(project_id=project_id, filename=Path(payload.filename).name[:255],
+                  stored_name=stored_name, content_type=AUDIO_CONTENT_TYPES[suffix],
+                  size_bytes=size)
+    try:
+        db.add(asset)
+        db.commit()
+        db.refresh(asset)
+    except Exception:
+        db.rollback()
+        storage.delete(project_id, stored_name)
+        raise
+    return asset
+
 @app.post(
     "/v1/projects/{project_id}/assets",
     response_model=AssetOut,
@@ -85,18 +189,18 @@ async def upload_asset(
     if settings.max_upload_mb <= 0 or settings.max_audio_duration_seconds <= 0:
         raise HTTPException(500, "Upload limits are not configured correctly")
 
-    folder = Path(settings.storage_dir) / project_id
-    folder.mkdir(parents=True, exist_ok=True)
+    import tempfile
     stored = str(uuid.uuid4()) + suffix
-    target = folder / stored
     size = 0
+    target = None
     try:
-        with target.open("wb") as out:
+        with tempfile.NamedTemporaryFile(prefix="soniq-upload-", suffix=suffix, delete=False) as temp:
+            target = Path(temp.name)
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > settings.max_upload_mb * 1024 * 1024:
                     raise HTTPException(413, "Upload exceeds configured size limit")
-                out.write(chunk)
+                temp.write(chunk)
         if size == 0:
             raise HTTPException(400, "Uploaded file is empty")
         try:
@@ -105,17 +209,21 @@ async def upload_asset(
             message = str(exc)
             status_code = 413 if "exceeds configured duration limit" in message else 415
             raise HTTPException(status_code, message) from exc
+        storage.put_file(target, project_id, stored)
     except Exception:
-        target.unlink(missing_ok=True)
+        if target is not None:
+            target.unlink(missing_ok=True)
         raise
     finally:
         await file.close()
+        if target is not None:
+            target.unlink(missing_ok=True)
 
     asset = Asset(
         project_id=project_id,
         filename=Path(file.filename or stored).name[:255],
         stored_name=stored,
-        content_type=file.content_type or "application/octet-stream",
+        content_type=AUDIO_CONTENT_TYPES[suffix],
         size_bytes=size,
     )
     db.add(asset)
@@ -144,16 +252,14 @@ def get_asset_content(project_id: str, asset_id: str, db: Session = Depends(get_
     asset = db.query(Asset).filter_by(id=asset_id, project_id=project_id).first()
     if not asset:
         raise HTTPException(404, "Asset not found in project")
-    project_root = (Path(settings.storage_dir).resolve() / project_id).resolve()
-    target = (project_root / asset.stored_name).resolve()
-    if project_root not in target.parents or not target.is_file():
+    try:
+        return StreamingResponse(
+            storage.iter_file(project_id, asset.stored_name),
+            media_type=asset.content_type,
+            headers={"Content-Disposition": f'inline; filename="{asset.filename}"'},
+        )
+    except (FileNotFoundError, ValueError):
         raise HTTPException(404, "Stored audio asset is unavailable")
-    return FileResponse(
-        target,
-        media_type=asset.content_type,
-        filename=asset.filename,
-        content_disposition_type="inline",
-    )
 
 
 @app.post(
