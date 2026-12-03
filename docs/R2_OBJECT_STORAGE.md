@@ -17,6 +17,7 @@ refer to the same private bucket.
 | `OBJECT_STORAGE_ACCESS_KEY_ID` | R2 S3 API access key ID |
 | `OBJECT_STORAGE_SECRET_ACCESS_KEY` | R2 S3 API secret |
 | `OBJECT_STORAGE_REGION` | `auto` |
+| `OBJECT_STORAGE_PRESIGN_EXPIRES_SECONDS` | `300` (30–900 seconds) |
 | `STORAGE_DIR` | `/data` (worker scratch/cache and local mode) |
 
 For R2, set `OBJECT_STORAGE_BACKEND=s3`, the account-specific endpoint, bucket,
@@ -39,15 +40,19 @@ All services must share the same PostgreSQL, Redis, and R2 configuration.
 Workers still require persistent process hosting; they are not deployed by the
 Vercel HTTP service configuration.
 
-## Current upload limitation
+## Browser direct upload
 
-The existing browser upload still posts multipart data through FastAPI. This
-works on local/container deployments but can encounter Vercel request-body
-limits for large audio. Before enabling large production uploads through Vercel,
-add a short-lived, object-scoped presigned PUT/finalize flow so browsers upload
-directly to the private bucket. Do not make the bucket public to work around
-request limits. Configure R2 CORS for the exact deployed web origins when that
-direct-upload flow is introduced.
+When R2 is enabled, the web app requests a short-lived, object-scoped presigned
+PUT URL, uploads the file directly to the private bucket, then asks the API to
+finalize it. The API checks object size, downloads it to a temporary file, runs
+the same audio validation as multipart uploads, and only then creates the asset
+record. Local development automatically retains the multipart fallback.
+
+In the R2 bucket settings, configure CORS for the exact browser origin(s) used
+by the deployed web app: allow method `PUT` and request header `Content-Type`.
+Do not use wildcard origins for a production app. Keep the bucket private; the
+presigned URL grants access only to one generated object key for a short period.
+The expiry defaults to 300 seconds and is bounded by the API to 30–900 seconds.
 
 ## Local development
 
