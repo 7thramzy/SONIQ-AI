@@ -56,11 +56,17 @@ Function request.
 
 ## Important production-readiness limitation
 
-The API and browser now support private Cloudflare R2 uploads. With `OBJECT_STORAGE_BACKEND=s3`, the browser uploads directly to R2 using a short-lived, object-scoped URL; the API validates and promotes the object before creating its asset record. Configure the same `OBJECT_STORAGE_*` settings in the API and both workers; see [R2 object storage](./R2_OBJECT_STORAGE.md). Local storage remains the default for development. Configure the bucket CORS policy for the exact web origin.
+The API and browser now support private Cloudflare R2 uploads. With
+`OBJECT_STORAGE_BACKEND=s3`, the browser uploads directly to R2 using a
+short-lived, object-scoped URL; the API validates and promotes the object before
+creating its asset record. Configure the same `OBJECT_STORAGE_*` settings in
+the API and both workers; see [R2 object storage](./R2_OBJECT_STORAGE.md).
+Local storage remains the default for development. Configure the bucket CORS
+policy for the exact web origin.
 
-Also note that Vercel Functions have request-body limits; direct-to-object-
-storage uploads are the appropriate design for audio files rather than
-proxying large uploads through a function.
+Vercel Functions have request-body limits; direct-to-object-storage uploads are
+the appropriate design for audio files rather than proxying large uploads
+through a function.
 
 ## Local verification
 
@@ -77,10 +83,15 @@ to `http://api:8000` inside the Compose network.
 
 ## Rollout checklist
 
-1. Confirm the Vercel account/project has access to Vercel Services (currently
-   beta availability may depend on account access).
-2. Add the external PostgreSQL and Redis environment variables and deploy the
-   worker containers.
-3. Deploy a Preview and verify `/`, `/api/health`, and the MCP Streamable
-   HTTP handshake at `/mcp`.
-4. Complete the durable object-storage adapter before enabling real uploads.
+1. Confirm the Vercel account/project has access to Vercel Services (availability
+   may depend on account access and plan).
+2. Select external PostgreSQL and Redis providers, then configure their
+   connection strings for the API and both workers.
+3. Configure a private R2 bucket, scoped credentials, exact-origin CORS, and
+   an incoming-object lifecycle rule as described in
+   [R2 object storage](./R2_OBJECT_STORAGE.md).
+4. Deploy both persistent workers with the same database, Redis, and R2
+   configuration; verify that the separation worker has persistent model cache.
+5. Deploy a Preview and verify `/`, `/api/health`, the MCP Streamable HTTP
+   handshake at `/mcp`, direct audio upload, analysis, processing, and source
+   separation before enabling Production.
