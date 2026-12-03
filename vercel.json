@@ -19,7 +19,7 @@
     "mcp": {
       "root": "services/mcp",
       "framework": "fastapi",
-      "entrypoint": "vercel_app.py",
+      "entrypoint": "vercel_app:app",
       "bindings": [
         {
           "type": "service",
