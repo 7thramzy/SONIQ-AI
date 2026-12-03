@@ -3,6 +3,8 @@
 ## Required configuration
 
 - Copy `.env.example` to `.env` and replace the database password, `API_KEY`, and MCP token with unique high-entropy secrets.
+- Docker Compose requires `POSTGRES_PASSWORD` to be set; it deliberately has no weak fallback password. Startup fails early when it is missing.
+- Keep `POSTGRES_PASSWORD` and the password embedded in `DATABASE_URL` synchronized when configuring the deployment.
 - Protected API endpoints fail closed with HTTP 503 when `API_KEY` is absent. A missing or invalid bearer token receives HTTP 401.
 - Keep the API, MCP, and web development ports bound to loopback. Do not remove the `127.0.0.1` host binding for a private local deployment.
 - Never commit `.env`, model credentials, storage credentials, or real user audio.

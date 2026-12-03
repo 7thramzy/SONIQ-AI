@@ -4,6 +4,9 @@ on:
     branches: [main, 'codex/**']
   pull_request:
     branches: [main, 'codex/**']
+env:
+  # Ephemeral CI-only credential; production deployments must supply their own secret.
+  POSTGRES_PASSWORD: soniq-ci-postgres-password
 jobs:
   contracts:
     runs-on: ubuntu-latest
