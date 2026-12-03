@@ -161,7 +161,7 @@ export default function Home() {
         a = await call('/v1/projects/' + project.id + '/assets/finalize', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ upload_id: intent.upload_id, filename: file.name, content_type: file.type || 'application/octet-stream' }),
+          body: JSON.stringify({ upload_id: intent.upload_id, size_bytes: file.size, filename: file.name, content_type: file.type || 'application/octet-stream' }),
         });
       }
       setAsset(a); setJob(null); setProcessingJob(null); setSeparationJob(null); setMixdownJob(null);
