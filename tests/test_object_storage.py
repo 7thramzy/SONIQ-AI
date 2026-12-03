@@ -60,3 +60,32 @@ def test_s3_adapter_upload_download_and_stream(tmp_path, monkeypatch):
 
     assert destination.read_bytes() == b"r2-audio"
     assert b"".join(adapter.iter_file("project-2", "processed/result.wav", 2)) == b"r2-audio"
+
+
+def test_presigned_upload_is_scoped_to_object_and_content_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage_module.settings, "object_storage_backend", "s3")
+    monkeypatch.setattr(storage_module.settings, "object_storage_endpoint_url", "https://account.r2.cloudflarestorage.com")
+    monkeypatch.setattr(storage_module.settings, "object_storage_bucket", "soniq-private")
+    monkeypatch.setattr(storage_module.settings, "object_storage_access_key_id", "test-access")
+    monkeypatch.setattr(storage_module.settings, "object_storage_secret_access_key", "test-secret")
+    monkeypatch.setattr(storage_module.settings, "object_storage_region", "auto")
+    monkeypatch.setattr(storage_module.settings, "object_storage_presign_expires_seconds", 300)
+
+    adapter = ObjectStorage()
+    calls = {}
+    class FakeS3:
+        def generate_presigned_url(self, operation, Params, ExpiresIn):
+            calls.update(operation=operation, params=Params, expires=ExpiresIn)
+            return "https://private-bucket.example/signed"
+        def head_object(self, Bucket, Key):
+            calls.update(head_bucket=Bucket, head_key=Key)
+            return {"ContentLength": 1234}
+    adapter._client = FakeS3()
+
+    url = adapter.create_presigned_upload_url("project-3", "uploads/abc.wav", "audio/wav")
+    assert url.endswith("/signed")
+    assert calls["operation"] == "put_object"
+    assert calls["params"]["Key"] == "project-3/uploads/abc.wav"
+    assert calls["params"]["ContentType"] == "audio/wav"
+    assert calls["expires"] == 300
+    assert adapter.object_size("project-3", "uploads/abc.wav") == 1234
