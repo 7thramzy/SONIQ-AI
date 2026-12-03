@@ -67,6 +67,24 @@ class ObjectStorage:
             ExpiresIn=settings.object_storage_presign_expires_seconds,
         )
 
+    def promote_object(self, project_id: str, source_name: str, destination_name: str) -> None:
+        if not self._client:
+            raise RuntimeError("Object promotion requires S3-compatible object storage")
+        source_key = _safe_key(project_id, source_name)
+        destination_key = _safe_key(project_id, destination_name)
+        self._client.copy_object(
+            Bucket=settings.object_storage_bucket,
+            CopySource={"Bucket": settings.object_storage_bucket, "Key": source_key},
+            Key=destination_key,
+        )
+        # The presigned URL can only write the temporary incoming key. The
+        # finalized asset is copied to a different key that URL cannot modify.
+        try:
+            self._client.delete_object(Bucket=settings.object_storage_bucket, Key=source_key)
+        except Exception:
+            # A bucket lifecycle rule should expire leftover incoming objects.
+            pass
+
     def object_size(self, project_id: str, stored_name: str) -> int:
         if not self._client:
             raise RuntimeError("Object metadata requires S3-compatible object storage")
