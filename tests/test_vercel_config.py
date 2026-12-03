@@ -49,3 +49,10 @@ def test_web_uses_same_origin_api_by_default():
     page = (ROOT / "apps/web/app/page.tsx").read_text(encoding="utf-8")
     assert "process.env.NEXT_PUBLIC_SONIQ_API_URL || '/api'" in page
     assert "|| 'http://localhost:8000'" not in page
+
+
+def test_api_container_uses_vercel_port_and_compose_override():
+    dockerfile = (ROOT / "services/api/Dockerfile").read_text(encoding="utf-8")
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "--port ${PORT:-80}" in dockerfile
+    assert "PORT: 8000" in compose
