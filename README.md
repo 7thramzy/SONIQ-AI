@@ -4,7 +4,7 @@
 
 SONIQ AI is designed to analyze and process user-provided audio, with special attention to Arabic singing, maqamat, quarter tones, melisma, zaffat, and sheilat.
 
- > Current status: foundation, CPU analysis adapter, asynchronous non-destructive DSP render jobs and an opt-in source-separation worker workflow. This is not yet a complete mixing/mastering studio or production deployment.
+> Current status: foundation, CPU analysis adapter, asynchronous non-destructive DSP render jobs, an opt-in source-separation worker workflow, and a private S3-compatible object-storage adapter with direct browser upload support. A production deployment still requires external infrastructure configuration and end-to-end validation. This is not yet a complete mixing/mastering studio.
 
 ## Reusable architecture
 
@@ -39,12 +39,15 @@ docker compose --profile separation up --build
 
 The separation worker uses CPU mode and caches downloaded model files in the persistent `soniq_models` volume. First use downloads model weights and may take substantial time and memory. The API/MCP call only queues a job; stems are registered as new project assets when processing completes. The selected model is a starting point and must be evaluated on representative Arabic vocals before production use. The package code and model weights can have different terms; verify the selected model's terms before deployment.
 
+## Private object storage
+
+The API supports local development storage and a Cloudflare R2-compatible S3 backend. When configured, browser uploads use short-lived presigned URLs; the API validates uploaded audio before promoting it to a finalized object key. The API and both workers must share the same storage configuration. See [R2 setup](docs/R2_OBJECT_STORAGE.md) and the [deployment guide](docs/VERCEL_DEPLOYMENT.md). No production bucket or credentials are included in the repository.
+
 ## Not implemented yet
 
-Maqam recognition, singing alignment, richer effects, mixing, mastering, reference matching, robust version comparison, multi-user authentication and production-grade private storage remain future work.
+Maqam recognition, singing alignment, richer effects, mixing, mastering, reference matching, robust version comparison, multi-user authentication, and a verified production deployment remain future work.
 
 See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
-
 
 ### Stem mixdown
 
