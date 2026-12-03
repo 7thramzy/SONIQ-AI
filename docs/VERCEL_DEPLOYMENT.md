@@ -19,8 +19,9 @@ services:
 - The MCP service consumes the API's internal URL through the
   `SONIQ_API_URL` service binding. Do not create a Vercel environment variable
   with that name; Vercel injects it for the binding.
-- The MCP endpoint is intentionally public at `/mcp` for remote MCP clients.
-  The API is also public because the browser client calls it through `/api`.
+- The MCP endpoint is public at `/mcp` for remote MCP clients and protected by
+  Bearer-token authentication. The API is also public because the browser client
+  calls it through `/api`; its data routes require the application API key.
 
 ## Required Vercel configuration
 
@@ -29,8 +30,9 @@ Configure these secrets/environment variables for Preview and Production:
 - `DATABASE_URL`: externally hosted PostgreSQL connection string.
 - `REDIS_URL`: externally hosted Redis connection string reachable by the API
   and both worker deployments.
-- `API_KEY`: long random application API key. The MCP service must receive the
-  same value as `SONIQ_MCP_TOKEN`.
+- `API_KEY`: long random application API key.
+- `SONIQ_MCP_TOKEN`: set to the same secret as `API_KEY`. The public MCP endpoint
+  requires this Bearer token, then uses it when calling the protected API.
 - `MAX_UPLOAD_MB` and `MAX_AUDIO_DURATION_SECONDS`: optional application
   limits; defaults are 250 MB and 900 seconds.
 
