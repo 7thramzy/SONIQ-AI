@@ -141,8 +141,29 @@ export default function Home() {
     if (!project || !file) return;
     setBusy(true); setError('');
     try {
-      const data = new FormData(); data.append('file', file);
-      const a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
+      let a: Asset;
+      const authHeaders = new Headers();
+      if (apiKey) authHeaders.set('Authorization', 'Bearer ' + apiKey);
+      authHeaders.set('Content-Type', 'application/json');
+      const intentResponse = await fetch(API + '/v1/projects/' + project.id + '/assets/upload-intents', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ filename: file.name, content_type: file.type || 'application/octet-stream', size_bytes: file.size }),
+      });
+      if (intentResponse.status === 409) {
+        const data = new FormData(); data.append('file', file);
+        a = await call('/v1/projects/' + project.id + '/assets', { method: 'POST', body: data });
+      } else {
+        if (!intentResponse.ok) throw new Error((await intentResponse.text()) || ('HTTP ' + intentResponse.status));
+        const intent = await intentResponse.json() as { upload_id: string; upload_url: string; headers: Record<string, string> };
+        const uploaded = await fetch(intent.upload_url, { method: 'PUT', headers: intent.headers, body: file });
+        if (!uploaded.ok) throw new Error('تعذّر رفع الملف مباشرة إلى التخزين: ' + uploaded.status);
+        a = await call('/v1/projects/' + project.id + '/assets/finalize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ upload_id: intent.upload_id, filename: file.name, content_type: file.type || 'application/octet-stream' }),
+        });
+      }
       setAsset(a); setJob(null); setProcessingJob(null); setSeparationJob(null); setMixdownJob(null);
       setMixdownAudioUrl(previous => { if (previous) URL.revokeObjectURL(previous); return null; });
       setProjectJobs([]);
