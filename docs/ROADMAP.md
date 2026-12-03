@@ -27,7 +27,8 @@
 
 ## Phase 3 — Secure project and asset workflow
 - [ ] Per-user authentication and project ownership.
-- [ ] Private object storage and signed upload/download URLs.
+- [x] S3-compatible private object-storage adapter, scoped presigned upload URLs, validation and promotion to immutable final keys.
+- [ ] Production bucket configuration, signed download delivery, and end-to-end Preview validation.
 - [x] Shared API-key authentication fails closed when the secret is missing and rejects malformed/invalid bearer credentials.
 - [x] Local API, MCP and web ports bind to loopback by default.
 - [x] Documented secret setup, upload validation, path checks and remaining production security gates.
