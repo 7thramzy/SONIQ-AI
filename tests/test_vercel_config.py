@@ -15,7 +15,7 @@ def test_vercel_services_route_and_bindings_are_consistent():
     assert services["api"]["runtime"] == "container"
     assert services["api"]["entrypoint"] == "services/api/Dockerfile"
     assert services["mcp"]["root"] == "services/mcp"
-    assert services["mcp"]["entrypoint"] == "vercel_app.py"
+    assert services["mcp"]["entrypoint"] == "vercel_app:app"
 
     assert services["mcp"]["bindings"] == [
         {
