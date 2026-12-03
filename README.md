@@ -45,7 +45,7 @@ The API supports local development storage and a Cloudflare R2-compatible S3 bac
 
 ## Not implemented yet
 
-Maqam recognition, singing alignment, richer effects, mixing, mastering, reference matching, robust version comparison, multi-user authentication, and a verified production deployment remain future work.
+Maqam recognition, singing alignment, richer effects, mastering, reference matching, robust version comparison, multi-user authentication, and a verified production deployment remain future work. Basic asynchronous stem mixdown is implemented; synchronized live multitrack playback and reusable editable mix plans are not.
 
 See docs/ARCHITECTURE.md and docs/ROADMAP.md. Never commit secrets, uploaded audio, model weights or generated renders.
 
