@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY services/api/app /app/app
 COPY packages/audio_core /app/audio_core
 ENV PYTHONPATH=/app
-CMD ["sh", "-c", "exec celery -A app.tasks.celery worker --loglevel=INFO --concurrency=\u0024{WORKER_CONCURRENCY:-1} --prefetch-multiplier=1 --max-tasks-per-child=\u0024{WORKER_MAX_TASKS_PER_CHILD:-1}"]
+CMD ["sh", "-c", "exec celery -A app.tasks.celery worker --loglevel=INFO --concurrency=${WORKER_CONCURRENCY:-1} --prefetch-multiplier=1 --max-tasks-per-child=${WORKER_MAX_TASKS_PER_CHILD:-1}"]
