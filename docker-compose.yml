@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-soniq}
       POSTGRES_USER: ${POSTGRES_USER:-soniq}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting SONIQ AI}
     volumes: [soniq_postgres:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soniq} -d ${POSTGRES_DB:-soniq}"]
@@ -23,7 +23,7 @@ services:
   api:
     build: {context: ., dockerfile: services/api/Dockerfile}
     environment:
-      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting SONIQ AI}@postgres:5432/soniq
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       API_KEY: ${API_KEY:-}
@@ -45,7 +45,7 @@ services:
   worker:
     build: {context: ., dockerfile: services/worker/Dockerfile}
     environment:
-      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting SONIQ AI}@postgres:5432/soniq
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       MAX_AUDIO_DURATION_SECONDS: ${MAX_AUDIO_DURATION_SECONDS:-900}
@@ -55,7 +55,7 @@ services:
     profiles: [separation]
     build: {context: ., dockerfile: services/separation-worker/Dockerfile}
     environment:
-      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/soniq
+      DATABASE_URL: postgresql+psycopg://soniq:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting SONIQ AI}@postgres:5432/soniq
       REDIS_URL: redis://redis:6379/0
       STORAGE_DIR: /data
       SEPARATION_MODEL: ${SEPARATION_MODEL:-model_bs_roformer_ep_317_sdr_12.9755.ckpt}
