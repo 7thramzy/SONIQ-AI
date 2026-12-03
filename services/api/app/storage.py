@@ -57,13 +57,13 @@ class ObjectStorage:
                 shutil.copy2(source, destination)
         return destination
 
-    def create_presigned_upload_url(self, project_id: str, stored_name: str, content_type: str, content_length: int) -> str:
+    def create_presigned_upload_url(self, project_id: str, stored_name: str, content_type: str) -> str:
         if not self._client:
             raise RuntimeError("Direct uploads require S3-compatible object storage")
         key = _safe_key(project_id, stored_name)
         return self._client.generate_presigned_url(
             "put_object",
-            Params={"Bucket": settings.object_storage_bucket, "Key": key, "ContentType": content_type, "ContentLength": content_length},
+            Params={"Bucket": settings.object_storage_bucket, "Key": key, "ContentType": content_type},
             ExpiresIn=settings.object_storage_presign_expires_seconds,
         )
 
