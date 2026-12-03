@@ -102,7 +102,7 @@ def create_upload_intent(project_id: str, payload: UploadIntentCreate, db: Sessi
     stored_name = f"incoming/{upload_id}{suffix}"
     content_type = AUDIO_CONTENT_TYPES[suffix]
     try:
-        upload_url = storage.create_presigned_upload_url(project_id, stored_name, content_type)
+        upload_url = storage.create_presigned_upload_url(project_id, stored_name, content_type, payload.size_bytes)
     except Exception as exc:
         raise HTTPException(503, "Object storage could not create an upload URL") from exc
     return {"upload_id": upload_id, "upload_url": upload_url,
@@ -134,9 +134,9 @@ def finalize_direct_upload(project_id: str, payload: UploadFinalize, db: Session
         size = storage.object_size(project_id, incoming_name)
     except Exception as exc:
         raise HTTPException(404, "Uploaded object was not found or is unavailable") from exc
-    if size <= 0 or size > settings.max_upload_mb * 1024 * 1024:
+    if size != payload.size_bytes or size > settings.max_upload_mb * 1024 * 1024:
         storage.delete(project_id, incoming_name)
-        raise HTTPException(413 if size > 0 else 400, "Uploaded file is empty or exceeds configured size limit")
+        raise HTTPException(413 if size > settings.max_upload_mb * 1024 * 1024 else 400, "Uploaded size does not match the declared size or exceeds the configured limit")
     target = None
     try:
         with tempfile.NamedTemporaryFile(prefix="soniq-finalize-", suffix=suffix, delete=False) as temp:
