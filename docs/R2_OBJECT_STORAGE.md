@@ -52,7 +52,7 @@ In the R2 bucket settings, configure CORS for the exact browser origin(s) used
 by the deployed web app: allow method `PUT` and request header `Content-Type`.
 Do not use wildcard origins for a production app. Keep the bucket private; the
 presigned URL grants access only to one generated object key for a short period.
-The expiry defaults to 300 seconds and is bounded by the API to 30–900 seconds.
+The expiry defaults to 300 seconds and is bounded by the API to 30–900 seconds. The presigned URL targets an `incoming/` key only. After validation, the API promotes the object to a separate `original/` key, so an unexpired PUT URL cannot overwrite the registered asset. Configure an R2 lifecycle rule to delete abandoned `incoming/` objects after one day.
 
 ## Local development
 
