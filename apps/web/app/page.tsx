@@ -4,7 +4,7 @@ import { useState } from 'react';
 const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || '/api';
 type Project = { id: string; name: string; created_at?: string };
 type Asset = { id: string; project_id?: string; filename: string; content_type?: string; size_bytes: number };
-type Job = { id: string; kind?: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
+type Job = { id: string; asset_id: string; kind?: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
 type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
 type MixResult = { output_asset_id?: string; output_filename?: string; stem_asset_ids?: string[]; duration_seconds?: number; format?: string };
 type AnalysisFeatures = {
@@ -166,14 +166,6 @@ export default function Home() {
     } catch (e) { setError(String(e)); }
   }
 
-  async function refreshProjectJobs() {
-    if (!project) return;
-    try {
-      const items = await call('/v1/projects/' + project.id + '/jobs') as Job[];
-      setProjectJobs(items);
-    } catch (e) { setError(String(e)); }
-  }
-
   async function loadAsset(nextAsset: Asset, projectId = project?.id) {
     if (!projectId) return;
     [audioUrl, processedAudioUrl, mixdownAudioUrl].forEach(url => {
@@ -198,6 +190,10 @@ export default function Home() {
     const response = await fetch(API + '/v1/projects/' + projectId + '/assets/' + nextAsset.id + '/content', { headers });
     if (!response.ok) throw new Error('تعذّر تحميل معاينة الملف: ' + response.status);
     setAudioUrl(URL.createObjectURL(await response.blob()));
+    const latestAnalysis = projectJobs.find(item =>
+      item.asset_id === nextAsset.id && item.kind === 'audio_analysis' && item.status === 'completed'
+    );
+    if (latestAnalysis) setJob(latestAnalysis);
   }
 
   async function activateProject(selected: Project) {
@@ -331,7 +327,10 @@ export default function Home() {
         try {
           const next = await call('/v1/jobs/' + j.id);
           setJob(next);
-          if (['completed', 'failed'].includes(next.status)) clearInterval(timer);
+          if (['completed', 'failed'].includes(next.status)) {
+            clearInterval(timer);
+            void refreshProjectData();
+          }
         } catch (e) { clearInterval(timer); setError(String(e)); }
       }, 2500);
     } catch (e) { setError(String(e)); }
@@ -522,6 +521,7 @@ export default function Home() {
         <p className="muted">{previewVersion === 'original' ? 'تستمع الآن إلى الملف الأصلي دون أي تعديل.' : previewVersion === 'processed' ? 'تستمع الآن إلى النسخة المعالجة؛ الملف الأصلي محفوظ.' : 'تستمع الآن إلى ملف المزيج النهائي؛ المسارات الأصلية محفوظة.'}</p>
         <audio key={previewVersion} controls preload="metadata" src={previewVersion === 'original' ? (audioUrl || undefined) : previewVersion === 'processed' ? (processedAudioUrl || audioUrl || undefined) : (mixdownAudioUrl || audioUrl || undefined)} />
       </div> : <audio controls preload="metadata" src={audioUrl} />}
+      <a className="download-link" href={audioUrl} download={asset.filename}>تنزيل الملف المحدد</a>
       {analysis && <div className="waveform-preview">
         <h3>الموجة الصوتية</h3>
         {waveform ? <svg className="waveform-chart" viewBox="0 0 900 90" role="img" aria-label="غلاف شدة الصوت عبر الزمن">

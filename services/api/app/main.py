@@ -18,9 +18,9 @@ from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
 from .storage import storage
 
+# Local project directories are created on first upload by ObjectStorage.put_file.
+# Avoid filesystem writes during module import so tests and serverless cold starts stay side-effect free.
 Base.metadata.create_all(bind=engine)
-if settings.object_storage_backend == 'local':
-    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="SONIQ AI API",
