@@ -1,9 +1,21 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from datetime import datetime
 
 
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Project name must contain visible characters")
+        return normalized
+
+
+class ProjectUpdate(ProjectCreate):
+    """The editable project metadata accepted by PATCH."""
 
 
 class ProjectOut(BaseModel):
