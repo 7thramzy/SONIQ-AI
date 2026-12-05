@@ -31,6 +31,7 @@ class AssetOut(BaseModel):
     filename: str
     content_type: str
     size_bytes: int
+    created_at: datetime
     model_config = {'from_attributes': True}
 
 
@@ -80,6 +81,29 @@ class AudioMixRequest(BaseModel):
         if all(stem.muted for stem in self.stems):
             raise ValueError("At least one stem must be audible")
         return self
+
+
+class MixPlanCreate(AudioMixRequest):
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_plan_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Mix plan name must contain visible characters")
+        return normalized
+
+
+class MixPlanOut(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    source_asset_id: str
+    stems: list[MixStemInput]
+    peak_target_dbfs: float | None
+    created_at: datetime
+    updated_at: datetime
 
 
 class UploadIntentCreate(BaseModel):

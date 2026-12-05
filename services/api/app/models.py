@@ -34,3 +34,14 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
     project: Mapped[Project] = relationship(back_populates='jobs')
+
+
+class MixPlan(Base):
+    __tablename__ = 'mix_plans'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id'), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_asset_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    settings_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

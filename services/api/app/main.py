@@ -1,4 +1,5 @@
 import uuid
+import json
 import tempfile
 from pathlib import Path
 
@@ -12,8 +13,8 @@ from sqlalchemy.orm import Session
 from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
-from .models import Asset, Job, Project
-from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectUpdate, ProjectOut, UploadIntentCreate, UploadFinalize
+from .models import Asset, Job, MixPlan, Project
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, MixPlanCreate, MixPlanOut, ProjectCreate, ProjectUpdate, ProjectOut, UploadIntentCreate, UploadFinalize
 from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
 from .storage import storage
@@ -42,7 +43,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -113,6 +114,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(503, "Project files could not be removed from storage") from exc
 
+    db.query(MixPlan).filter_by(project_id=project_id).delete(synchronize_session=False)
     db.query(Job).filter_by(project_id=project_id).delete(synchronize_session=False)
     db.query(Asset).filter_by(project_id=project_id).delete(synchronize_session=False)
     db.delete(project)
@@ -388,17 +390,8 @@ def enqueue_separation(project_id: str, asset_id: str, db: Session = Depends(get
     dependencies=[Depends(require_api_key)],
 )
 def enqueue_mixdown(project_id: str, payload: AudioMixRequest, db: Session = Depends(get_db)):
-    source = db.query(Asset).filter_by(
-        id=payload.source_asset_id, project_id=project_id
-    ).first()
-    if not source:
-        raise HTTPException(404, "Source asset not found in project")
-    stem_ids = [stem.asset_id for stem in payload.stems]
-    found = db.query(Asset).filter(
-        Asset.project_id == project_id, Asset.id.in_(stem_ids)
-    ).all()
-    if len(found) != len(stem_ids):
-        raise HTTPException(404, "One or more stem assets were not found in project")
+    _validate_project_mix_assets(project_id, payload, db)
+    source = db.get(Asset, payload.source_asset_id)
     job = Job(
         project_id=project_id,
         asset_id=source.id,
@@ -417,6 +410,98 @@ def enqueue_mixdown(project_id: str, payload: AudioMixRequest, db: Session = Dep
         db.commit()
         raise HTTPException(503, "Mixdown worker queue unavailable") from exc
     return job
+
+
+def _validate_project_mix_assets(project_id: str, payload: AudioMixRequest, db: Session) -> None:
+    source = db.query(Asset).filter_by(
+        id=payload.source_asset_id, project_id=project_id
+    ).first()
+    if not source:
+        raise HTTPException(404, "Source asset not found in project")
+    stem_ids = [stem.asset_id for stem in payload.stems]
+    found = db.query(Asset).filter(
+        Asset.project_id == project_id, Asset.id.in_(stem_ids)
+    ).all()
+    if len(found) != len(stem_ids):
+        raise HTTPException(404, "One or more stem assets were not found in project")
+
+
+def _mix_plan_response(plan: MixPlan) -> dict:
+    settings_payload = json.loads(plan.settings_json)
+    return {
+        "id": plan.id,
+        "project_id": plan.project_id,
+        "name": plan.name,
+        **settings_payload,
+        "created_at": plan.created_at,
+        "updated_at": plan.updated_at,
+    }
+
+
+@app.get(
+    "/v1/projects/{project_id}/mix-plans",
+    response_model=list[MixPlanOut],
+    dependencies=[Depends(require_api_key)],
+)
+def list_mix_plans(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    plans = db.query(MixPlan).filter_by(project_id=project_id).order_by(MixPlan.updated_at.desc()).all()
+    return [_mix_plan_response(plan) for plan in plans]
+
+
+@app.post(
+    "/v1/projects/{project_id}/mix-plans",
+    response_model=MixPlanOut,
+    dependencies=[Depends(require_api_key)],
+)
+def create_mix_plan(project_id: str, payload: MixPlanCreate, db: Session = Depends(get_db)):
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    _validate_project_mix_assets(project_id, payload, db)
+    settings_payload = payload.model_dump(exclude={"name"})
+    plan = MixPlan(
+        project_id=project_id,
+        name=payload.name,
+        source_asset_id=payload.source_asset_id,
+        settings_json=json.dumps(settings_payload, ensure_ascii=False),
+    )
+    db.add(plan)
+    db.commit()
+    db.refresh(plan)
+    return _mix_plan_response(plan)
+
+
+@app.put(
+    "/v1/projects/{project_id}/mix-plans/{plan_id}",
+    response_model=MixPlanOut,
+    dependencies=[Depends(require_api_key)],
+)
+def update_mix_plan(project_id: str, plan_id: str, payload: MixPlanCreate, db: Session = Depends(get_db)):
+    plan = db.query(MixPlan).filter_by(id=plan_id, project_id=project_id).first()
+    if not plan:
+        raise HTTPException(404, "Mix plan not found")
+    _validate_project_mix_assets(project_id, payload, db)
+    settings_payload = payload.model_dump(exclude={"name"})
+    plan.name = payload.name
+    plan.source_asset_id = payload.source_asset_id
+    plan.settings_json = json.dumps(settings_payload, ensure_ascii=False)
+    db.commit()
+    db.refresh(plan)
+    return _mix_plan_response(plan)
+
+
+@app.delete(
+    "/v1/projects/{project_id}/mix-plans/{plan_id}",
+    dependencies=[Depends(require_api_key)],
+)
+def delete_mix_plan(project_id: str, plan_id: str, db: Session = Depends(get_db)):
+    plan = db.query(MixPlan).filter_by(id=plan_id, project_id=project_id).first()
+    if not plan:
+        raise HTTPException(404, "Mix plan not found")
+    db.delete(plan)
+    db.commit()
+    return {"deleted": True, "plan_id": plan_id}
 
 
 @app.get(
