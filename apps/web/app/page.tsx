@@ -463,6 +463,11 @@ export default function Home() {
 
   async function updateMixPlan() {
     if (!project || !asset || !selectedMixPlanId) return;
+    const selected = mixPlans.find(plan => plan.id === selectedMixPlanId);
+    if (!selected || selected.source_asset_id !== asset.id) {
+      setError('لا يمكن تحديث الخطة من ملف مصدر مختلف. افتح ملف المصدر المرتبط بها أولًا.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const payload = { name: mixPlanName, ...buildMixPayload() };
@@ -489,10 +494,15 @@ export default function Home() {
       setError('بعض المسارات المحفوظة غير متاحة حاليًا. أعد فصل الملف أو راجع سجل النسخ.');
       return;
     }
-    setStemLevels(Object.fromEntries(plan.stems.map(stem => [
-      stem.asset_id, Math.max(0, Math.min(1, Math.pow(10, stem.gain_db / 20))),
-    ])));
-    setMutedStemIds(plan.stems.filter(stem => stem.muted).map(stem => stem.asset_id));
+    const planById = new Map(plan.stems.map(stem => [stem.asset_id, stem]));
+    setStemLevels(Object.fromEntries(stemAssets.map(stem => {
+      const saved = planById.get(stem.id);
+      return [stem.id, saved ? Math.max(0, Math.min(1, Math.pow(10, saved.gain_db / 20))) : 0];
+    })));
+    setMutedStemIds(stemAssets.filter(stem => {
+      const saved = planById.get(stem.id);
+      return !saved || saved.muted;
+    }).map(stem => stem.id));
     setSoloStemId(null);
     setError('');
   }
