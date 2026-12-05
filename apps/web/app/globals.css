@@ -65,3 +65,12 @@
 .job-history h2{margin-top:0}
 .project-picker select{flex:1}
 @media(max-width:600px){.section-heading{align-items:flex-start}.section-heading .btn{width:100%}}
+
+.asset-choice-meta{display:grid;gap:5px;min-width:0}
+.asset-choice-meta strong{font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.asset-choice-meta small{white-space:normal;line-height:1.5}
+.mix-plan-panel{display:grid;gap:12px;margin-top:18px;padding:16px;border:1px solid #465779;border-radius:14px;background:#111b30}
+.mix-plan-panel h3{margin:0}
+.mix-plan-panel .field{flex:1;min-width:180px}
+.synced-playback{margin-top:16px;align-items:center}
+.synced-playback .muted{font-size:12px}

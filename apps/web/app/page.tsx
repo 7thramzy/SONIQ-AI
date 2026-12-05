@@ -1,11 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 const API = process.env.NEXT_PUBLIC_SONIQ_API_URL || '/api';
 type Project = { id: string; name: string; created_at?: string };
-type Asset = { id: string; project_id?: string; filename: string; content_type?: string; size_bytes: number };
+type Asset = { id: string; project_id?: string; filename: string; content_type?: string; size_bytes: number; created_at?: string };
 type Job = { id: string; asset_id: string; kind?: string; status: string; result_json?: string | null; error?: string | null; created_at?: string; updated_at?: string };
 type StemAsset = { id: string; filename: string; size_bytes: number; url: string };
+type MixPlan = { id: string; project_id: string; name: string; source_asset_id: string; stems: { asset_id: string; gain_db: number; muted: boolean }[]; peak_target_dbfs: number | null; created_at: string; updated_at: string };
 type MixResult = { output_asset_id?: string; output_filename?: string; stem_asset_ids?: string[]; duration_seconds?: number; format?: string };
 type AnalysisFeatures = {
   f0_contour_times_seconds?: number[];
@@ -90,6 +91,9 @@ export default function Home() {
   const [projectNameDraft, setProjectNameDraft] = useState('');
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [mixPlans, setMixPlans] = useState<MixPlan[]>([]);
+  const [mixPlanName, setMixPlanName] = useState('المزيج الرئيسي');
+  const [selectedMixPlanId, setSelectedMixPlanId] = useState('');
   const [asset, setAsset] = useState<Asset | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [processingJob, setProcessingJob] = useState<Job | null>(null);
@@ -98,6 +102,8 @@ export default function Home() {
   const [projectJobs, setProjectJobs] = useState<Job[]>([]);
   const [mixdownAudioUrl, setMixdownAudioUrl] = useState<string | null>(null);
   const [stemAssets, setStemAssets] = useState<StemAsset[]>([]);
+  const stemPlayers = useRef<Record<string, HTMLAudioElement | null>>({});
+  const [stemsPlaying, setStemsPlaying] = useState(false);
   const [stemLevels, setStemLevels] = useState<Record<string, number>>({});
   const [mutedStemIds, setMutedStemIds] = useState<string[]>([]);
   const [soloStemId, setSoloStemId] = useState<string | null>(null);
@@ -128,6 +134,9 @@ export default function Home() {
       if (url) URL.revokeObjectURL(url);
     });
     stemAssets.forEach(item => URL.revokeObjectURL(item.url));
+    Object.values(stemPlayers.current).forEach(player => player?.pause());
+    stemPlayers.current = {};
+    setStemsPlaying(false);
     setAudioUrl(null);
     setProcessedAudioUrl(null);
     setMixdownAudioUrl(null);
@@ -157,21 +166,60 @@ export default function Home() {
   async function refreshProjectData() {
     if (!project) return;
     try {
-      const [assetItems, jobItems] = await Promise.all([
+      const [assetItems, jobItems, planItems] = await Promise.all([
         call('/v1/projects/' + project.id + '/assets') as Promise<Asset[]>,
         call('/v1/projects/' + project.id + '/jobs') as Promise<Job[]>,
+        call('/v1/projects/' + project.id + '/mix-plans') as Promise<MixPlan[]>,
       ]);
       setAssets(assetItems);
       setProjectJobs(jobItems);
+      setMixPlans(planItems);
     } catch (e) { setError(String(e)); }
   }
 
-  async function loadAsset(nextAsset: Asset, projectId = project?.id) {
+  async function restoreSeparatedStems(sourceAssetId: string, projectId: string, jobs: Job[]) {
+    const separation = jobs.find(item =>
+      item.asset_id === sourceAssetId && item.kind === 'source_separation' && item.status === 'completed'
+    );
+    if (!separation?.result_json) return;
+    const parsed = JSON.parse(separation.result_json) as {
+      stems?: { asset_id?: string; filename?: string; size_bytes?: number }[];
+    };
+    const registered = (parsed.stems || []).filter(stem => stem.asset_id && stem.filename);
+    const headers = new Headers();
+    if (apiKey) headers.set('Authorization', 'Bearer ' + apiKey);
+    const loaded: StemAsset[] = [];
+    try {
+      for (const stem of registered) {
+        const response = await fetch(API + '/v1/projects/' + projectId + '/assets/' + stem.asset_id + '/content', { headers });
+        if (!response.ok) throw new Error('تعذّر استعادة المسار ' + stem.filename + ': ' + response.status);
+        loaded.push({
+          id: stem.asset_id as string,
+          filename: stem.filename as string,
+          size_bytes: stem.size_bytes || 0,
+          url: URL.createObjectURL(await response.blob()),
+        });
+      }
+    } catch (error) {
+      loaded.forEach(item => URL.revokeObjectURL(item.url));
+      throw error;
+    }
+    setSeparationJob(separation);
+    setStemAssets(loaded);
+    setStemLevels(Object.fromEntries(loaded.map(stem => [stem.id, 1])));
+    setMutedStemIds([]);
+    setSoloStemId(null);
+  }
+
+  async function loadAsset(nextAsset: Asset, projectId = project?.id, jobs = projectJobs) {
     if (!projectId) return;
     [audioUrl, processedAudioUrl, mixdownAudioUrl].forEach(url => {
       if (url) URL.revokeObjectURL(url);
     });
     stemAssets.forEach(item => URL.revokeObjectURL(item.url));
+    Object.values(stemPlayers.current).forEach(player => player?.pause());
+    stemPlayers.current = {};
+    setStemsPlaying(false);
     setAudioUrl(null);
     setProcessedAudioUrl(null);
     setMixdownAudioUrl(null);
@@ -190,10 +238,11 @@ export default function Home() {
     const response = await fetch(API + '/v1/projects/' + projectId + '/assets/' + nextAsset.id + '/content', { headers });
     if (!response.ok) throw new Error('تعذّر تحميل معاينة الملف: ' + response.status);
     setAudioUrl(URL.createObjectURL(await response.blob()));
-    const latestAnalysis = projectJobs.find(item =>
+    const latestAnalysis = jobs.find(item =>
       item.asset_id === nextAsset.id && item.kind === 'audio_analysis' && item.status === 'completed'
     );
     if (latestAnalysis) setJob(latestAnalysis);
+    await restoreSeparatedStems(nextAsset.id, projectId, jobs);
   }
 
   async function activateProject(selected: Project) {
@@ -201,18 +250,17 @@ export default function Home() {
     setProject(selected);
     setProjectNameDraft(selected.name);
     setError('');
-    const [assetItems, jobItems] = await Promise.all([
+    const [assetItems, jobItems, planItems] = await Promise.all([
       call('/v1/projects/' + selected.id + '/assets') as Promise<Asset[]>,
       call('/v1/projects/' + selected.id + '/jobs') as Promise<Job[]>,
+      call('/v1/projects/' + selected.id + '/mix-plans') as Promise<MixPlan[]>,
     ]);
     setAssets(assetItems);
     setProjectJobs(jobItems);
+    setMixPlans(planItems);
+    setSelectedMixPlanId('');
     if (assetItems.length) {
-      await loadAsset(assetItems[0], selected.id);
-      const latestAnalysis = jobItems.find(item =>
-        item.asset_id === assetItems[0].id && item.kind === 'audio_analysis' && item.status === 'completed'
-      );
-      if (latestAnalysis) setJob(latestAnalysis);
+      await loadAsset(assetItems[0], selected.id, jobItems);
     }
   }
 
@@ -251,6 +299,8 @@ export default function Home() {
       setProjectNameDraft('');
       setAssets([]);
       setProjectJobs([]);
+      setMixPlans([]);
+      setSelectedMixPlanId('');
       await loadProjects();
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
@@ -378,27 +428,104 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  async function createMixdown() {
-    if (!project || !asset || stemAssets.length < 2) return;
+  function buildMixPayload() {
+    if (!asset) throw new Error('حدد ملف المصدر أولًا.');
     const stems = stemAssets.map(stem => {
       const level = stemLevels[stem.id] ?? 1;
       const isMuted = mutedStemIds.includes(stem.id) || (soloStemId !== null && soloStemId !== stem.id) || level <= 0;
       return {
         asset_id: stem.id,
-        gain_db: level > 0 ? Math.max(-60, Math.min(12, 20 * Math.log10(level))) : 0,
+        gain_db: level > 0 ? Math.max(-60, Math.min(12, 20 * Math.log10(level))) : -60,
         muted: isMuted,
       };
     });
-    if (stems.every(stem => stem.muted)) {
-      setError('يجب إبقاء مسار واحد على الأقل مسموعًا قبل إنشاء المزيج.');
-      return;
+    if (stems.length < 2 || stems.every(stem => stem.muted)) {
+      throw new Error('يجب توفير مسارين على الأقل وإبقاء مسار واحد مسموعًا.');
     }
+    return { source_asset_id: asset.id, stems, peak_target_dbfs: -1 };
+  }
+
+  async function saveMixPlan() {
+    if (!project || !asset) return;
     setBusy(true); setError('');
     try {
+      const payload = { name: mixPlanName, ...buildMixPayload() };
+      const saved = await call('/v1/projects/' + project.id + '/mix-plans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }) as MixPlan;
+      setMixPlans(previous => [saved, ...previous]);
+      setSelectedMixPlanId(saved.id);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function applyMixPlan() {
+    const plan = mixPlans.find(item => item.id === selectedMixPlanId);
+    if (!plan || !asset) return;
+    if (plan.source_asset_id !== asset.id) {
+      setError('هذه الخطة محفوظة لملف مصدر آخر. افتح ملف المصدر المطابق أولًا.');
+      return;
+    }
+    const available = new Set(stemAssets.map(stem => stem.id));
+    if (plan.stems.some(stem => !available.has(stem.asset_id))) {
+      setError('بعض المسارات المحفوظة غير متاحة حاليًا. أعد فصل الملف أو راجع سجل النسخ.');
+      return;
+    }
+    setStemLevels(Object.fromEntries(plan.stems.map(stem => [
+      stem.asset_id, Math.max(0, Math.min(1, Math.pow(10, stem.gain_db / 20))),
+    ])));
+    setMutedStemIds(plan.stems.filter(stem => stem.muted).map(stem => stem.asset_id));
+    setSoloStemId(null);
+    setError('');
+  }
+
+  async function deleteMixPlan() {
+    if (!project || !selectedMixPlanId) return;
+    setBusy(true); setError('');
+    try {
+      await call('/v1/projects/' + project.id + '/mix-plans/' + selectedMixPlanId, { method: 'DELETE' });
+      setMixPlans(previous => previous.filter(item => item.id !== selectedMixPlanId));
+      setSelectedMixPlanId('');
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleSyncedStemPlayback() {
+    const players = stemAssets.map(stem => stemPlayers.current[stem.id]).filter(
+      (player): player is HTMLAudioElement => Boolean(player)
+    );
+    if (!players.length) return;
+    if (stemsPlaying) {
+      players.forEach(player => player.pause());
+      setStemsPlaying(false);
+      return;
+    }
+    const startAt = Number.isFinite(players[0].currentTime) ? players[0].currentTime : 0;
+    players.forEach(player => {
+      player.pause();
+      try { player.currentTime = startAt; } catch { /* metadata may still be loading */ }
+    });
+    try {
+      await Promise.all(players.map(player => player.play()));
+      setStemsPlaying(true);
+    } catch {
+      players.forEach(player => player.pause());
+      setStemsPlaying(false);
+      setError('تعذّر تشغيل جميع المسارات معًا. جرّب الضغط مرة أخرى بعد تحميلها.');
+    }
+  }
+
+  async function createMixdown() {
+    if (!project || !asset || stemAssets.length < 2) return;
+    setBusy(true); setError('');
+    try {
+      const payload = buildMixPayload();
       const queued = await call('/v1/projects/' + project.id + '/mixdowns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_asset_id: asset.id, stems, peak_target_dbfs: -1 }),
+        body: JSON.stringify(payload),
       });
       setMixdownJob(queued);
       const timer = setInterval(async () => {
@@ -500,7 +627,7 @@ export default function Home() {
       </div>
       {assets.length ? <div className="asset-list">
         {assets.map(item => <button key={item.id} type="button" className={asset?.id === item.id ? 'asset-choice selected' : 'asset-choice'} onClick={() => void loadAsset(item, project.id)} disabled={busy}>
-          <span>{item.filename}</span><small>{(item.size_bytes / 1024 / 1024).toFixed(2)} MB</small>
+          <span className="asset-choice-meta"><strong>{item.filename}</strong><small>{(item.size_bytes / 1024 / 1024).toFixed(2)} MB{item.created_at ? ' · ' + new Date(item.created_at).toLocaleString('ar') : ''}</small></span>
         </button>)}
       </div> : <p className="muted">لا توجد ملفات بعد. ارفع ملفًا صوتيًا لإضافته إلى هذا المشروع.</p>}
     </section>}
@@ -604,7 +731,13 @@ export default function Home() {
           const volume = isMuted || isSoloedOut ? 0 : (stemLevels[stem.id] ?? 1);
           return <article className="stem-item" key={stem.id}>
             <div className="stem-heading"><strong>{stem.filename}</strong><span>{(stem.size_bytes / 1024 / 1024).toFixed(2)} MB</span></div>
-            <audio controls preload="metadata" src={stem.url} ref={element => { if (element) element.volume = volume; }} />
+            <audio controls preload="metadata" src={stem.url} ref={element => {
+              stemPlayers.current[stem.id] = element;
+              if (element) element.volume = volume;
+            }} onEnded={() => {
+              Object.values(stemPlayers.current).forEach(player => player?.pause());
+              setStemsPlaying(false);
+            }} />
             <label className="stem-gain">مستوى المعاينة
               <input type="range" min="0" max="1" step="0.01" value={stemLevels[stem.id] ?? 1} onChange={event => setStemLevels(previous => ({ ...previous, [stem.id]: Number(event.target.value) }))} />
               <span>{Math.round((stemLevels[stem.id] ?? 1) * 100)}%</span>
@@ -615,6 +748,27 @@ export default function Home() {
             </div>
           </article>;
         })}
+      </div>}
+      {stemAssets.length >= 2 && <div className="row synced-playback">
+        <button className="btn" type="button" onClick={toggleSyncedStemPlayback}>
+          {stemsPlaying ? 'إيقاف تشغيل المسارات معًا' : 'تشغيل المسارات معًا من نفس الموضع'}
+        </button>
+        <span className="muted">مزامنة تشغيل يدوية للمسارات المتاحة</span>
+      </div>}
+      {stemAssets.length >= 2 && <div className="mix-plan-panel">
+        <h3>خطط المزج المحفوظة</h3>
+        <div className="row">
+          <input className="field" value={mixPlanName} onChange={event => setMixPlanName(event.target.value)} aria-label="اسم خطة المزج" placeholder="اسم خطة المزج" />
+          <button className="btn" type="button" onClick={saveMixPlan} disabled={busy || !mixPlanName.trim()}>حفظ الخطة الحالية</button>
+        </div>
+        <div className="row">
+          <select className="field" value={selectedMixPlanId} onChange={event => setSelectedMixPlanId(event.target.value)} aria-label="اختر خطة مزج محفوظة">
+            <option value="">اختر خطة محفوظة</option>
+            {mixPlans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+          </select>
+          <button className="btn" type="button" onClick={applyMixPlan} disabled={!selectedMixPlanId || busy}>تطبيق الخطة</button>
+          <button className="btn stem-toggle" type="button" onClick={deleteMixPlan} disabled={!selectedMixPlanId || busy}>حذف الخطة</button>
+        </div>
       </div>}
       {stemAssets.length >= 2 && <div className="mixdown-actions">
         <button className="btn" onClick={createMixdown} disabled={busy || stemAssets.length < 2 || stemAssets.every(stem => mutedStemIds.includes(stem.id) || (soloStemId !== null && soloStemId !== stem.id) || (stemLevels[stem.id] ?? 1) <= 0)}>إنشاء المزيج النهائي WAV</button>
