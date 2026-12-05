@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from starlette.middleware.cors import CORSMiddleware
 
 from app import main
 from app.db import Base
@@ -112,3 +113,9 @@ def test_deleting_project_also_deletes_saved_mix_plans(tmp_path, monkeypatch):
         db.expire_all()
         assert db.get(MixPlan, plan_id) is None
     engine.dispose()
+
+
+
+def test_cors_allows_mix_plan_update_method():
+    cors = next(middleware for middleware in main.app.user_middleware if middleware.cls is CORSMiddleware)
+    assert "PUT" in cors.kwargs["allow_methods"]
