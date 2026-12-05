@@ -79,6 +79,8 @@ def test_completed_project_can_be_deleted_with_its_rows_and_storage(tmp_path, mo
 
         result = main.delete_project(project_id, db)
         assert result == {"deleted": True, "project_id": project_id}
+        # Bulk deletes bypass SQLAlchemy's identity map; expire cached rows before checking.
+        db.expire_all()
         assert db.get(Project, project_id) is None
         assert db.get(Asset, asset_id) is None
         assert db.get(Job, job_id) is None
