@@ -13,7 +13,7 @@ from .audio_validation import AudioValidationError, inspect_audio
 from .config import settings
 from .db import Base, engine, get_db
 from .models import Asset, Job, Project
-from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectOut, UploadIntentCreate, UploadFinalize
+from .schemas import AudioMixRequest, AudioProcessRequest, AssetOut, JobOut, ProjectCreate, ProjectUpdate, ProjectOut, UploadIntentCreate, UploadFinalize
 from .security import require_api_key
 from .tasks import analyze_asset, mixdown_assets, process_asset, separate_asset
 from .storage import storage
@@ -42,7 +42,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -79,6 +79,45 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db)):
 def list_projects(db: Session = Depends(get_db)):
     return db.query(Project).order_by(Project.created_at.desc()).all()
 
+
+@app.patch(
+    "/v1/projects/{project_id}",
+    response_model=ProjectOut,
+    dependencies=[Depends(require_api_key)],
+)
+def update_project(project_id: str, payload: ProjectUpdate, db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    project.name = payload.name
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+@app.delete("/v1/projects/{project_id}", dependencies=[Depends(require_api_key)])
+def delete_project(project_id: str, db: Session = Depends(get_db)):
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+
+    active_job = db.query(Job.id).filter(
+        Job.project_id == project_id,
+        Job.status.notin_(["completed", "failed", "cancelled"]),
+    ).first()
+    if active_job:
+        raise HTTPException(409, "Project has active audio jobs; wait for them to finish before deleting it")
+
+    try:
+        storage.delete_project(project_id)
+    except Exception as exc:
+        raise HTTPException(503, "Project files could not be removed from storage") from exc
+
+    db.query(Job).filter_by(project_id=project_id).delete(synchronize_session=False)
+    db.query(Asset).filter_by(project_id=project_id).delete(synchronize_session=False)
+    db.delete(project)
+    db.commit()
+    return {"deleted": True, "project_id": project_id}
 
 
 @app.post(

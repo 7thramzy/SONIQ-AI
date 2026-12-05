@@ -119,4 +119,53 @@ class ObjectStorage:
             if root in path.parents:
                 path.unlink(missing_ok=True)
 
+    def delete_project(self, project_id: str) -> int:
+        """Remove only objects stored under one validated project prefix."""
+        if (
+            not project_id
+            or project_id in {".", ".."}
+            or "/" in project_id
+            or "\\" in project_id
+        ):
+            raise ValueError("Invalid project storage identifier")
+
+        prefix = _safe_key(project_id, "_project_prefix_marker")[:-len("_project_prefix_marker")]
+        if self._client:
+            deleted = 0
+            continuation_token = None
+            while True:
+                request = {"Bucket": settings.object_storage_bucket, "Prefix": prefix}
+                if continuation_token:
+                    request["ContinuationToken"] = continuation_token
+                page = self._client.list_objects_v2(**request)
+                keys = [
+                    item["Key"] for item in page.get("Contents", [])
+                    if item.get("Key", "").startswith(prefix)
+                ]
+                for offset in range(0, len(keys), 1000):
+                    batch = keys[offset:offset + 1000]
+                    response = self._client.delete_objects(
+                        Bucket=settings.object_storage_bucket,
+                        Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+                    )
+                    if response.get("Errors"):
+                        raise RuntimeError("Object storage reported errors while deleting project files")
+                    deleted += len(batch)
+                if not page.get("IsTruncated"):
+                    return deleted
+                continuation_token = page.get("NextContinuationToken")
+                if not continuation_token:
+                    raise RuntimeError("Object storage returned a truncated page without a continuation token")
+
+        storage_root = Path(settings.storage_dir).resolve()
+        candidate = storage_root / project_id
+        if candidate.is_symlink():
+            raise ValueError("Refusing to delete a symlinked project directory")
+        project_root = candidate.resolve()
+        if storage_root not in project_root.parents:
+            raise ValueError("Project storage path escaped the storage root")
+        if project_root.exists():
+            shutil.rmtree(project_root)
+        return 0
+
 storage = ObjectStorage()

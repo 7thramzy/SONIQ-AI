@@ -92,6 +92,52 @@ def test_presigned_upload_is_scoped_to_object_and_content_type(tmp_path, monkeyp
     assert adapter.object_size("project-3", "uploads/abc.wav") == 1234
 
 
+def test_delete_project_removes_local_project_tree_and_rejects_traversal(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage_module.settings, "object_storage_backend", "local")
+    monkeypatch.setattr(storage_module.settings, "storage_dir", str(tmp_path / "objects"))
+    adapter = ObjectStorage()
+    project_dir = tmp_path / "objects" / "project-5"
+    nested = project_dir / "processed" / "job-1"
+    nested.mkdir(parents=True)
+    (nested / "result.wav").write_bytes(b"audio")
+    assert adapter.delete_project("project-5") == 0
+    assert not project_dir.exists()
+    with pytest.raises(ValueError):
+        adapter.delete_project("../outside")
+
+
+def test_delete_project_removes_all_remote_prefix_pages(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage_module.settings, "object_storage_backend", "s3")
+    monkeypatch.setattr(storage_module.settings, "object_storage_endpoint_url", "https://account.r2.cloudflarestorage.com")
+    monkeypatch.setattr(storage_module.settings, "object_storage_bucket", "soniq-private")
+    monkeypatch.setattr(storage_module.settings, "object_storage_access_key_id", "test-access")
+    monkeypatch.setattr(storage_module.settings, "object_storage_secret_access_key", "test-secret")
+    monkeypatch.setattr(storage_module.settings, "object_storage_region", "auto")
+    adapter = ObjectStorage()
+    class FakeS3:
+        def __init__(self):
+            self.deleted = []
+            self.list_requests = []
+        def list_objects_v2(self, **kwargs):
+            self.list_requests.append(kwargs)
+            if kwargs.get("ContinuationToken") is None:
+                return {
+                    "Contents": [{"Key": "project-6/a.wav"}, {"Key": "project-6/b.wav"}],
+                    "IsTruncated": True,
+                    "NextContinuationToken": "next-page",
+                }
+            return {"Contents": [{"Key": "project-6/c.wav"}], "IsTruncated": False}
+        def delete_objects(self, **kwargs):
+            self.deleted.extend(item["Key"] for item in kwargs["Delete"]["Objects"])
+            return {}
+    fake = FakeS3()
+    adapter._client = fake
+    assert adapter.delete_project("project-6") == 3
+    assert fake.deleted == ["project-6/a.wav", "project-6/b.wav", "project-6/c.wav"]
+    assert fake.list_requests[0]["Prefix"] == "project-6/"
+    assert fake.list_requests[1]["ContinuationToken"] == "next-page"
+
+
 def test_promote_moves_presigned_object_to_immutable_key(tmp_path, monkeypatch):
     monkeypatch.setattr(storage_module.settings, "object_storage_backend", "s3")
     monkeypatch.setattr(storage_module.settings, "object_storage_endpoint_url", "https://account.r2.cloudflarestorage.com")
