@@ -60,8 +60,9 @@
 - [x] Authenticated original-audio preview and interval timeline for voiced phrases and stable-pitch candidates.
 - [x] Compact waveform-envelope visualization on the audio preview timeline.
 - [x] Original-versus-processed A/B playback in the web studio.
-- [ ] Stem mixer and mix-plan editor (per-stem audition, gain, mute and solo controls plus asynchronous WAV mixdown are implemented; each mix job stores its settings snapshot, while reusable editable mix plans and synchronized playback remain).
-- [ ] Version history and export UI (recent job history and mixdown WAV download are implemented; asset-version browsing, restore and export profiles remain).
+- [x] Stem mixer and reusable mix-plan editor (per-stem audition, gain, mute, solo, saved-plan create/apply/update/delete, and asynchronous WAV mixdown). Synchronized start/pause is implemented; long-session drift and device behavior still require real browser/device validation.
+- [x] Asset-version browsing and preview selection for immutable uploaded/processed/separated/mixed assets, with creation timestamps, recent job history and WAV download.
+- [ ] Named export profiles, packaged restore workflows and full session-state rollback.
 
 ## Release gates
 A feature is not marked complete until automated tests pass and a representative real audio fixture has been processed end-to-end. Never label a stub or mocked adapter as working audio processing.

@@ -461,6 +461,22 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function updateMixPlan() {
+    if (!project || !asset || !selectedMixPlanId) return;
+    setBusy(true); setError('');
+    try {
+      const payload = { name: mixPlanName, ...buildMixPayload() };
+      const updated = await call('/v1/projects/' + project.id + '/mix-plans/' + selectedMixPlanId, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }) as MixPlan;
+      setMixPlans(previous => previous.map(plan => plan.id === updated.id ? updated : plan));
+      setMixPlanName(updated.name);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
   async function applyMixPlan() {
     const plan = mixPlans.find(item => item.id === selectedMixPlanId);
     if (!plan || !asset) return;
@@ -762,11 +778,17 @@ export default function Home() {
           <button className="btn" type="button" onClick={saveMixPlan} disabled={busy || !mixPlanName.trim()}>حفظ الخطة الحالية</button>
         </div>
         <div className="row">
-          <select className="field" value={selectedMixPlanId} onChange={event => setSelectedMixPlanId(event.target.value)} aria-label="اختر خطة مزج محفوظة">
+          <select className="field" value={selectedMixPlanId} onChange={event => {
+            const id = event.target.value;
+            setSelectedMixPlanId(id);
+            const selected = mixPlans.find(plan => plan.id === id);
+            if (selected) setMixPlanName(selected.name);
+          }} aria-label="اختر خطة مزج محفوظة">
             <option value="">اختر خطة محفوظة</option>
             {mixPlans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
           </select>
           <button className="btn" type="button" onClick={applyMixPlan} disabled={!selectedMixPlanId || busy}>تطبيق الخطة</button>
+          <button className="btn" type="button" onClick={updateMixPlan} disabled={!selectedMixPlanId || busy || !mixPlanName.trim()}>تحديث الخطة المحددة</button>
           <button className="btn stem-toggle" type="button" onClick={deleteMixPlan} disabled={!selectedMixPlanId || busy}>حذف الخطة</button>
         </div>
       </div>}
